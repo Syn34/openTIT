@@ -649,7 +649,7 @@ constexpr uint32_t kVar_DamageType = ape::NameHash("DamageType");  // NOTE: name
 // @func 0x000E01C0 ScriptedEntity::ScriptedEntity
 // @func 0x000E02D8 ScriptedEntity::ScriptedEntity (thunk)
 ScriptedEntity::ScriptedEntity(const objects::ScriptedInstanceDesc& desc)
-    : Entity(desc), maxHealth(desc.field_B8), health(desc.field_B8)
+    : Entity(desc), maxHealth(desc.healthMax), health(desc.healthMax)
 {
     stateFlags = kState_Busy;
     if (desc.field_C4)
@@ -663,7 +663,7 @@ ScriptedEntity::ScriptedEntity(const objects::ScriptedInstanceDesc& desc)
         stateFlags |= kState_Immortal;
     if (desc.field_C0 != 0)
         script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(desc.field_C0, 0, true);
-    StartLifetimeScript(desc.field_BC);
+    StartLifetimeScript(desc.scriptLifetime);
 }
 
 // @func 0x000E0000 ScriptedEntity::StartLifetimeScript

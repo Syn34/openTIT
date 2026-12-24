@@ -254,7 +254,7 @@ ItemBase::ItemBase(const objects::ItemInstanceDesc& desc) : ScriptedEntity(desc)
             const uint8_t motion = RigidBodyMotionType(rigidBody);
             return motion == kMotionType_Fixed || motion == kMotionType_Keyframed;
         };
-        const float mass = desc.field_F4;
+        const float mass = desc.mass;
         if (mass > 0.0f) {
             if (isStatic() && !RigidBodyHasProperty(rigidBody, kProp_CollisionLayer)) {
                 RigidBodySetFilterInfo(rigidBody, 4);
@@ -267,10 +267,10 @@ ItemBase::ItemBase(const objects::ItemInstanceDesc& desc) : ScriptedEntity(desc)
             RigidBodySetMotionType(rigidBody, kMotionType_Fixed);
             RigidBodySetQualityType(rigidBody, 0);
         }
-        if (desc.field_F8 < FLT_MAX)
-            RigidBodySetGravityFactor(rigidBody, desc.field_F8);
+        if (desc.gravityScalar < FLT_MAX)
+            RigidBodySetGravityFactor(rigidBody, desc.gravityScalar);
         if (!isStatic()) {
-            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
         }
         if (desc.field_FC && RigidBodyQualityType(rigidBody) != kQuality_Moving)
@@ -294,8 +294,8 @@ Entity* ItemDef::Spawn(EntityPlacement* placement)
                                           ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
                                           (hitFlags & 0x00800000u) != 0, false, false, true, false, true, false,
                                           false, 0, 0xFF, 0);
-    desc.field_F4 = -1.0f;
-    desc.field_F8 = FLT_MAX;
+    desc.mass = -1.0f;
+    desc.gravityScalar = FLT_MAX;
     desc.typeBits[0] |= 0x20;
     placement->FillInstanceDesc(desc);
     auto* target = new ItemEntity(desc);
@@ -330,7 +330,7 @@ SystemCrackerDrone::SystemCrackerDrone(const objects::SystemCrackerDroneInstance
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
-            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
         }
         RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
@@ -365,11 +365,11 @@ Entity* SystemCrackerDroneDef::Spawn(EntityPlacement* placement)
     objects::SystemCrackerDroneInstanceDesc desc(5, 0x20, InstanceName(placement), this, nullptr, nullptr,
                                           ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false,
                                           false, true, false, true, false, false, 0, 0xFF, 0);
-    desc.settings.field_20 = 1.0f;
-    desc.field_F4 = 10.0f;
-    desc.field_F8 = 1.0f;
-    desc.field_FC = 40.0f;
-    desc.field_110 = 1.0f;
+    desc.settings.gravityScalar = 1.0f;
+    desc.speed = 10.0f;
+    desc.turnSpeed = 1.0f;
+    desc.shootRadius = 40.0f;
+    desc.radius = 1.0f;
     desc.field_11C = 5.0f;
     desc.field_120 = true;
     desc.typeBits[0] |= 0x200;
@@ -428,8 +428,8 @@ Entity* CollectItemDef::Spawn(EntityPlacement* placement)
                                                 ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
                                                 (hitFlags & 0x00800000u) != 0, false, false, true, false, true,
                                                 false, false, 0, 0xFF, 0);
-    desc.field_F4 = -1.0f;
-    desc.field_F8 = FLT_MAX;
+    desc.mass = -1.0f;
+    desc.gravityScalar = FLT_MAX;
     desc.field_FD = (linkFlags & 0x20000000u) != 0;
     desc.typeBits[0] |= 0x60;
     placement->FillInstanceDesc(desc);

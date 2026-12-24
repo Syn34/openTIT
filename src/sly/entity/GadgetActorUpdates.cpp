@@ -28,7 +28,7 @@ bool PressSwitchActor::Update(float dt)
     if (!GadgetActor::Update(dt))
         return false;
     if (flags240 & 0x04) {
-        const uint32_t name = static_cast<const PressSwitchActorDef*>(def)->field_194;
+        const uint32_t name = static_cast<const PressSwitchActorDef*>(def)->activationSpln;
         if (animScript)
             if (void* fromScript = ScriptVarSplineInstance(animScript, name))
                 targetSpline = fromScript;

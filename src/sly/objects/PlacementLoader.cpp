@@ -35,7 +35,7 @@ EntityPlacement* ParseEntitySimplePlacement(ape::xml::XmlElement* elem, const ch
 {
     auto* placement = new EntitySimplePlacement(name, def, nullptr, ape::world::kWorldIdentity,
                                           ape::world::kWorldUnitScale, true, false);
-    elem->GetHash(ape::NameHash("ScriptLifetime"), &placement->field_C8, placement->field_C8);
+    elem->GetHash(ape::NameHash("ScriptLifetime"), &placement->scriptLifetime, placement->scriptLifetime);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (child->GetNameHash() != kElem_Bindings)
             continue;
@@ -194,7 +194,7 @@ EntityPlacement* LoadEntityPlacement(ape::xml::XmlElement* root, ape::xml::XmlEl
         return nullptr;   // unknown element (warning stripped)
 
     if (placement) {
-        elem->GetFloat(kAttr_Field7C, &placement->field_7C, placement->field_7C);
+        elem->GetFloat(kAttr_Field7C, &placement->cullDist, placement->cullDist);
         elem->GetFloat(kAttr_Field80, &placement->field_80, placement->field_80);
         bool bit29 = (placement->bits84 & 0x20000000u) != 0;
         elem->GetBool(kAttr_Bit29, &bit29, bit29);

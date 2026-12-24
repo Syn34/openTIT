@@ -709,7 +709,7 @@ SystemCrackerShip::SystemCrackerShip(const objects::SystemCrackerShipInstanceDes
     }
     aimFrame = ape::world::kWorldIdentity;
     std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
-    field_620 = desc.field_114;
+    gunObj = desc.gunObj;
 
     // The definition's tuning replaces the description's.
     const SystemCrackerShipDef* figureDef = Def();
@@ -732,7 +732,7 @@ SystemCrackerShip::SystemCrackerShip(const objects::SystemCrackerShipInstanceDes
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
-            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
         }
         RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
@@ -892,17 +892,17 @@ void SystemCrackerDrone::OnSpawn()
 void SystemCrackerDrone::SpawnStackLevel(int32_t level)
 {
     for (TargetStackInfo* info : Def()->entries) {
-        if (info->field_38 != level)
+        if (info->stage != level)
             continue;
         EntityPlacement placement;
         placement.bits84 = (placement.bits84 & ~0x60000000u) | 0x80000000u | (0xFFu << 21);
-        ape::world::ApeObj* holderObject = FindObjectByModel(object, info->field_24);
+        ape::world::ApeObj* holderObject = FindObjectByModel(object, info->part);
         if (!holderObject)
             holderObject = object;
         object->UpdateWorld(false, true);
         placement.transform = holderObject->GetWorld();
         std::snprintf(placement.name, sizeof(placement.name), "%s", info->name);
-        auto* child = static_cast<SystemCrackerDrone*>(SpawnEntity(info->field_28, placement));
+        auto* child = static_cast<SystemCrackerDrone*>(SpawnEntity(info->entity, placement));
         if (!child)
             continue;   // NOTE: the console does not check
         child->stackInfo = info;

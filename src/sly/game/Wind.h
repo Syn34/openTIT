@@ -109,7 +109,7 @@ struct WindFieldDesc {
     float strength = 0.0f;              // +0x50
     float rampUp = 0.0f;                // +0x54
     float rampDown = 0.0f;              // +0x58
-    float field_5C = 0.0f;              // +0x5C
+    float resistance = 0.0f;            // +0x5C
     float airDampeningTime = 0.0f;      // +0x60
     float airDampeningPercent = 0.0f;   // +0x64
     bool field_68 = false;              // +0x68
@@ -165,7 +165,7 @@ public:
     float strength = 0.0f;              // +0x60
     float rampUp = 0.0f;                // +0x64
     float rampDown = 0.0f;              // +0x68
-    float field_6C = 0.0f;              // +0x6C
+    float resistance = 0.0f;            // +0x6C
     float airDampeningTime = 0.0f;      // +0x70
     float airDampeningPercent = 0.0f;   // +0x74
     bool field_78 = false;              // +0x78

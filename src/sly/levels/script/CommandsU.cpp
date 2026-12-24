@@ -426,9 +426,9 @@ void SpawnDebrisCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptS
                                                 ape::world::kWorldUnitScale, true,
                                                 (targetDef->hitFlags & 0x80000000u) != 0);
         placement.flags |= kDefClass_Item;
-        placement.settings.field_20 = 0.0f;
-        placement.field_114 = -1.0f;
-        placement.field_118 = 3.4028235e38f;
+        placement.settings.gravityScalar = 0.0f;
+        placement.mass = -1.0f;
+        placement.gravityScalar = 3.4028235e38f;
         placement.field_11C = true;
 
         // The chunk's frame.
@@ -452,7 +452,7 @@ void SpawnDebrisCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptS
             velocity = distance >= kDebrisEpsilon ? ScaledVec(away, impulse / distance)
                                                   : ScaledVec(RandomUnitDirection(), impulse);
         }
-        placement.settings.field_00 = velocity;
+        placement.settings.velocity = velocity;
         // Angular velocity.
         placement.settings.rotation = {ape::RandomRange(-m_spin.x, m_spin.x, ape::g_gameRandom),
                                        ape::RandomRange(-m_spin.y, m_spin.y, ape::g_gameRandom),

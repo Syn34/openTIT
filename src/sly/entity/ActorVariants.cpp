@@ -741,14 +741,14 @@ constexpr uint32_t kVar_HeldObject = ape::NameHash("Entity");
 } // namespace
 
 SpringboardActor::SpringboardActor(const objects::SpringboardActorInstanceDesc& desc)
-    : ActorEntity(desc), field_1C0(desc.field_E0), field_1C4(desc.field_E4)
+    : ActorEntity(desc), launchVel(desc.launchVel), field_1C4(desc.field_E4)
 {
     field_1B0 = {desc.field_D0[0], desc.field_D0[1], desc.field_D0[2], 0.0f};
     for (int i = 0; i < 3; ++i)
         field_1C8[i] = desc.field_E8[i];
     const auto* objectDef = static_cast<const SpringboardActorDef*>(def);
-    if (field_1C0 < 0.0f)
-        field_1C0 = objectDef->field_130;
+    if (launchVel < 0.0f)
+        launchVel = objectDef->launchVel;
     if (field_1B0.x == 0.0f && field_1B0.y == 0.0f && field_1B0.z == 0.0f)
         field_1B0 = objectDef->field_140;
 }
@@ -822,7 +822,7 @@ bool SpringboardActor::Update(float dt)
         ape::Matrix34FromQuat(rotation, turn, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
         ape::Matrix34 frame = transform;
         ape::Matrix34PreMultiply(frame, rotation);
-        const ape::Vec3 velocity{frame.yAxis.x * field_1C0, frame.yAxis.y * field_1C0, frame.yAxis.z * field_1C0, 0.0f};
+        const ape::Vec3 velocity{frame.yAxis.x * launchVel, frame.yAxis.y * launchVel, frame.yAxis.z * launchVel, 0.0f};
 
         physics->SetSteering(velocity, true);
         physics->SetMovementMode(kMode_Air);

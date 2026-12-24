@@ -79,7 +79,7 @@ EntityPlacement::EntityPlacement(const char* placementName, EntityDef* ownerDef,
                                  bool bit31, bool bit30, void* field74, float default7C, float default80,
                                  uint32_t playerSlot, uint32_t field88)
     : transform(placementTransform), field_60(scale), sourceObject(source), spawner(field74), def(ownerDef),
-      field_7C(ownerDef ? ownerDef->field_24 : default7C), field_80(ownerDef ? ownerDef->field_28 : default80),
+      cullDist(ownerDef ? ownerDef->cullDist : default7C), field_80(ownerDef ? ownerDef->field_28 : default80),
       field_88(field88)
 {
     bits84 = ((playerSlot & 0xFFu) << 21) | (bit31 ? 0x80000000u : 0u) | (bit30 ? 0x40000000u : 0u);
@@ -107,7 +107,7 @@ EntityPlacement::~EntityPlacement()
 void EntityPlacement::AdoptDef(EntityDef* newDef)
 {
     def = newDef;
-    field_7C = newDef->field_24;
+    cullDist = newDef->cullDist;
     field_80 = newDef->field_28;
     bits84 = (bits84 & ~0x20000000u) | (newDef->HasFlag(EntityDef::kDefFlag_Desc5) ? 0x20000000u : 0u);
     if (newDef->attachments && newDef->attachments->Count() != 0 && (!attachments || attachments->Count() == 0))
@@ -131,7 +131,7 @@ void EntityPlacement::FillInstanceDesc(EntityInstanceDesc& desc) const
                                    EntityInstanceDesc::kDesc_PlacementBit31;
     desc.flags = (desc.flags & ~kMirrored) | ((bits84 >> 18) & kMirrored);
     desc.player = uint8_t(bits84 >> 21);
-    desc.field_84 = field_7C;
+    desc.cullDist = cullDist;
     desc.field_88 = field_80;
     if (field_88 != 0)
         desc.renderId = field_88;
@@ -152,7 +152,7 @@ EntityInstanceDesc::EntityInstanceDesc(float field84, float field88, uint32_t la
                                        bool startVisible, bool bit12, bool bit9, bool bit8, bool notListed,
                                        void* field80, uint8_t playerSlot, uint32_t field8C)
     : stateDataSize(dataSize), player(playerSlot), name(instanceName), def(ownerDef), sourceObject(source),
-      field_28(field28), spawner(field80), field_84(ownerDef ? ownerDef->field_24 : field84),
+      field_28(field28), spawner(field80), cullDist(ownerDef ? ownerDef->cullDist : field84),
       field_88(ownerDef ? ownerDef->field_28 : field88), renderId(field8C)
 {
     if (ownerDef)

@@ -178,13 +178,13 @@ BentleyRemote::BentleyRemote(const objects::BentleyRemoteInstanceDesc& desc)
 {
     groupBits = (desc.field_F8[0] ? kRemote_Flag31 : 0u) | (desc.field_F8[1] ? kRemote_NoLifetime : 0u) |
                 (desc.field_F8[2] ? kRemote_Seeker : 0u) |
-                (static_cast<uint32_t>(desc.settings.field_20) & kRemote_GroupMask);
+                (static_cast<uint32_t>(desc.settings.gravityScalar) & kRemote_GroupMask);
     field_D0 = 0.0f;
 
     const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
     rigidBody = RigidBodyClone(remoteDef->body, object ? object->GetName() : "<unknown>");
     RigidBodySetTransform(rigidBody, desc.transform);
-    RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+    RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
     RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
     RigidBodySetProperty(rigidBody, physics::kProp_OwnerType, physics::kOwner_Entity);
     RigidBodySetProperty(rigidBody, physics::kProp_OwnerPtr, reinterpret_cast<uintptr_t>(static_cast<Entity*>(this)));

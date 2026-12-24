@@ -270,7 +270,7 @@ Entity::Entity(const EntityInstanceDesc& desc)
     interactionCount = 1;
     classBits = 0;
     renderId = desc.renderId;
-    field_D0 = desc.field_84 >= 0.0f ? desc.field_84 * desc.field_84 : -1.0f;
+    field_D0 = desc.cullDist >= 0.0f ? desc.cullDist * desc.cullDist : -1.0f;
     cullDistance = 1.0f;
     field_DC = desc.spawner;
     typeBits[0] = desc.typeBits[0];

@@ -2674,7 +2674,7 @@ Entity* PushBlockDef::Spawn(EntityPlacement* placement)
                                      (blockFlags & kFlag_Bit29) != 0, false, true, false, true, false, false, 0,
                                      0xFF, 0);
     desc.typeBits[1] |= 0x20000u;   // push block type
-    desc.field_DC = field_E8;      // push speed default
+    desc.moveSpeed = moveSpeed;      // push speed default
     desc.field_C8.Init(4, nullptr, true);
     for (const Point& point : points)
         desc.field_C8.PushBack(point);
@@ -2687,7 +2687,7 @@ Entity* PushBlockDef::Spawn(EntityPlacement* placement)
 // @func 0x001B4A10 PushBlock::PushBlock
 PushBlock::PushBlock(const objects::PushBlockInstanceDesc& desc) : ScriptedEntity(desc)
 {
-    pushSpeed = desc.field_DC;
+    pushSpeed = desc.moveSpeed;
 
     // The forward rays of a push start from the description's points (x, y
     // in block space) and from the middle, raised a little.

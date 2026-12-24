@@ -261,7 +261,7 @@ EntityDef* CreateAlterEgoBentleyDef(ape::xml::XmlElement* root, ape::xml::XmlEle
 // @func 0x001774D8 AlterEgoEntity::AlterEgoEntity
 AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : RigidBodyEntity(desc)
 {
-    std::memcpy(&collisionGroup, &desc.settings.field_20, sizeof(collisionGroup));   // the word as it is
+    std::memcpy(&collisionGroup, &desc.settings.gravityScalar, sizeof(collisionGroup));   // the word as it is
     field_19C &= 0x7FFFFFFFu;
     field_1A8 = desc.field_100[0];
     field_1AC = desc.field_100[1];
@@ -274,7 +274,7 @@ AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : Rigi
         RigidBodySetTransform(rigidBody, desc.transform);
 
         // A placement mass overrides the template's motion.
-        const float mass = desc.field_F8;
+        const float mass = desc.mass;
         auto isStatic = [this] {
             const uint8_t motion = RigidBodyMotionType(rigidBody);
             return motion == kMotionType_Fixed || motion == kMotionType_Keyframed;
@@ -291,10 +291,10 @@ AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : Rigi
             RigidBodySetMotionType(rigidBody, kMotionType_Fixed);
             RigidBodySetQualityType(rigidBody, 0);
         }
-        if (desc.field_FC < FLT_MAX)
-            RigidBodySetGravityFactor(rigidBody, desc.field_FC);
+        if (desc.gravityScalar < FLT_MAX)
+            RigidBodySetGravityFactor(rigidBody, desc.gravityScalar);
         if (!isStatic()) {
-            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
         }
         RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);

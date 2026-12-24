@@ -224,7 +224,7 @@ EntityDef* LoadEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
             parentTemplate = parent->templateObject->GetName();
         for (int i = 0; i < 8; ++i)
             flagDefaults[i] = (parent->flags >> (31 - i)) & 1;
-        field24Default = parent->field_24;
+        field24Default = parent->cullDist;
         field28Default = parent->field_28;
         field34Default = parent->field_78;
         skeletonDefault = parent->havokSkeleton;
@@ -238,7 +238,7 @@ EntityDef* LoadEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
         loader.templateName = parentTemplate;
     for (int i = 0; i < 8; ++i)
         elem->GetBool(kAttr_Flags[i], &loader.flags[i], flagDefaults[i]);
-    elem->GetFloat(kAttr_Field24, &loader.field_24, field24Default);
+    elem->GetFloat(kAttr_Field24, &loader.cullDist, field24Default);
     elem->GetFloat(kAttr_Field28, &loader.field_28, field28Default);
     elem->GetHash(kAttr_PropertyType, &loader.propertyType, 0);
     int32_t field34 = 0;
@@ -380,8 +380,8 @@ ActorPartDesc ParsePart(ape::xml::XmlElement* elem)
     part.bodyName = elem->GetString("colObjName");
     if (!part.IsDescribed())
         return part;
-    elem->GetVec3(kAttr_PartField10, &part.field_10.x, &part.field_10.x);
-    elem->GetHash(kAttr_PartField24, &part.field_24, part.field_24);
+    elem->GetVec3(kAttr_PartField10, &part.colOffset.x, &part.colOffset.x);
+    elem->GetHash(kAttr_PartField24, &part.partName, part.partName);
     for (int i = 0; i < 6; ++i)
         elem->GetFloat(kAttr_PartField60[i], &part.field_60[i], part.field_60[i]);
     elem->GetHash(kAttr_PartField78, &part.field_78, part.field_78);

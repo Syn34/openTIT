@@ -1260,9 +1260,9 @@ Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::M
     objects::PhysicalEntityPlacement placement(100.0f, name, def, nullptr, transform, ape::world::kWorldUnitScale,
                                                true, false);
     placement.flags |= EntityPlacement::kPlace_Physical;
-    placement.settings.field_00 = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+    placement.settings.velocity = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
     placement.settings.rotation = {physDef->angles.x, physDef->angles.y, physDef->angles.z, 0.0f};
-    std::memcpy(&placement.settings.field_20, &physDef->field_148, sizeof(physDef->field_148));   // the word as it is
+    std::memcpy(&placement.settings.gravityScalar, &physDef->field_148, sizeof(physDef->field_148));   // the word as it is
     placement.owner = owner;
     placement.field_88 = group;
 

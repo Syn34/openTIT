@@ -248,7 +248,7 @@ WorldObject* Spawner::SpawnOne()
             angular.x = vary(baseSpin.x, spinVariance.x);
             angular.y = vary(baseSpin.y, spinVariance.y);
             angular.z = vary(baseSpin.z, spinVariance.z);
-            use->settings.field_00 = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+            use->settings.velocity = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
             use->settings.rotation = RowsTimes(at, angular);
             use->transform = at;
             spawned = def->Spawn(use);

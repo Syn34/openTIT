@@ -44,7 +44,7 @@ Projectile::Projectile(const objects::PhysicalInstanceDesc& desc)
 {
     const ProjectileDef* projDef = Def();
     if (body && RigidBodyInWorld(body)) {
-        launchVelocity = desc.settings.field_00;
+        launchVelocity = desc.settings.velocity;
         RigidBodySetLinearVelocity(body, launchVelocity);
     }
     launchTransform = desc.transform;
@@ -82,7 +82,7 @@ Entity* SplineProjectileDef::Spawn(EntityPlacement* placement)
 EntityProjectileMine::EntityProjectileMine(const objects::PhysicalInstanceDesc& desc)
     : PhysicalEntity(desc)
 {
-    const uint32_t pathName = Def()->field_194;
+    const uint32_t pathName = Def()->splinePath;
     if (!pathName)
         return;
     spline = objects::FindSplineDef(pathName);

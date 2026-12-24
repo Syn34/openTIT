@@ -110,7 +110,7 @@ GameCameraDesc::GameCameraDesc(const char* name, void* target, uint32_t layout, 
     // Hidden until rendered, kept out of the object sync and type bit 72.
     flags = (flags & ~kDesc_PlacementBit31) | kDesc_Bit16 | kDesc_Bit9 | kDesc_Bit8;
     typeBits[2] |= 0x100;
-    field_84 = 0.0f;
+    cullDist = 0.0f;
 }
 
 // @func 0x000F9854 GameCamera::GameCamera

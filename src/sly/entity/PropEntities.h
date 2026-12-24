@@ -540,15 +540,15 @@ EntityDef* CreateSystemCrackerShipDef(ape::xml::XmlElement* root, ape::xml::XmlE
 struct TargetStackInfo {
     char name[32] = {};      // +0x00 the template attribute as text
     uint32_t templateName = 0;   // +0x20 attribute 0x0024728B
-    uint32_t field_24 = 0;   // +0x24 attribute 0x00255BF3 (hash)
-    uint32_t field_28 = 0;   // +0x28 attribute 0x7A30D7E3 (hash)
+    uint32_t part = 0;       // +0x24 attribute "Part" (hash)
+    uint32_t entity = 0;     // +0x28 attribute "Entity" (hash)
     float spinRate = 0.0f;   // +0x2C attribute "RotateDir" NOTE: advances SystemCrackerDrone +0x290 per second
-    uint32_t field_30 = 0;   // +0x30 attribute "RotateStyle" (hash)
+    uint32_t rotateStyle = 0;  // +0x30 attribute "RotateStyle" (hash)
     bool field_34 = false;   // +0x34 attribute 0x716F7D47
     bool shieldsParent = false;  // +0x35 attribute "ProtectHealth": a child pointing here keeps its parent from harm
     bool field_36 = false;   // +0x36 attribute 0x8A0781F4
-    bool field_37 = false;   // +0x37 attribute "NeedsLoop"
-    int32_t field_38 = 0;    // +0x38 attribute 0x04B8CADE
+    bool needsLoop = false;  // +0x37 attribute "NeedsLoop"
+    int32_t stage = 0;       // +0x38 attribute "Stage"
 };
 
 // Description of SystemCrackerDroneDef (class bit 0x200).
@@ -760,7 +760,7 @@ struct PushBlockDefDesc : ScriptedEntityDefDesc {
     ape::ApeTArray<PushBlockPoint> points;   // +0x7C
     uint32_t field_90[4] = {};        // +0x90 attributes 0x5FF50739, 0x9F02410A, 0x9E5D5D17, 0x5FF06C19 (hashes)
     const char* bodyName = "";        // +0xA0 "colObjName"
-    float field_A4 = 0.0f;            // +0xA4 attribute 0xE6DF8EF6
+    float moveSpeed = 0.0f;           // +0xA4 attribute "MoveSpeed"
     float field_A8 = 1.0f;            // +0xA8 attribute "ImpactSpeedScale"
     uint32_t navMode = ape::NameHash("Dynamic");  // +0xAC attribute "ObstacleType"
     // +0xB0 bits 31/30/29: attributes "IsAnimated", "AnimateOffscreen", 0x8CB95A92.
@@ -783,7 +783,7 @@ public:
     ape::ApeTArray<Point> points;      // 0xC0
     uint32_t field_D4[4] = {};         // 0xD4 (hashes)
     void* templateBody = nullptr;    // 0xE4
-    float field_E8 = 0.0f;             // 0xE8 placement default
+    float moveSpeed = 0.0f;            // 0xE8 placement default
     float field_EC = 1.0f;             // 0xEC
     uint32_t navMode = 0;              // 0xF0
     uint32_t blockFlags = 0;           // 0xF4 bits 29-31 from the description
@@ -1452,10 +1452,10 @@ public:
     // gone the stacking records of the next level are spawned (0x00191944).
     void DetachChild(SystemCrackerDrone* child);
     // Spawns a stacked target for every stacking record of `level` (its
-    // field_38), on the object of its model below this one.
+    // stage), on the object of its model below this one.
     void SpawnStackLevel(int32_t level);
     // Slot 2: spawns a stacked target for every stacking record of the
-    // definition that asks for one (field_38 zero), on the object of its
+    // definition that asks for one (stage zero), on the object of its
     // model below this one (0x001962F0).
     void OnSpawn() override;
     // Places a stacked target on its holder (0x00191128).
@@ -1766,7 +1766,7 @@ public:
     float beamShowTime = 0.0f;               // 0x610 the beam stays shown while positive (1 s after firing)
     uint32_t beamGeometry = 0;               // 0x614 geometry instance cloned as the beam
     float beamLength = 0.0f;                 // 0x618
-    uint32_t field_620 = 0;                  // 0x620 the description's field_114
+    uint32_t gunObj = 0;                     // 0x620 the description's field_114
     bool beamOnGround = false;               // 0x61C the beam end drops onto the ground and tilts with it
     // 0x001867D8: places and shows the aim beam (see above).
     void UpdateBeam(float dt);

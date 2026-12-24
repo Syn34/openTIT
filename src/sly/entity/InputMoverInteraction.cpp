@@ -551,7 +551,7 @@ void InputMoverActor::UpdatePress(float dt)
     if (pressed)
         shownPoints += control.press.field_14;
     else if (shownPoints > 0.0f)
-        shownPoints = std::max(shownPoints - control.press.field_18 * dt, 0.0f);
+        shownPoints = std::max(shownPoints - control.press.ptsDecay * dt, 0.0f);
 
     // The shown points follow the target.
     bool empty = false;

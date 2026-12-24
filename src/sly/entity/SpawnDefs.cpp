@@ -200,7 +200,7 @@ void LoadKeyPair(ape::xml::XmlElement* root, ape::xml::XmlElement* elem)
 } // namespace
 
 SpawnVolumeDef::SpawnVolumeDef()
-    : rotation(kIdentityQuat), rotationRange(kZero), field_30(kZero), field_40(kZero), field_50(kZero),
+    : rotation(kIdentityQuat), rotationRange(kZero), instancePos(kZero), field_40(kZero), field_50(kZero),
       field_60(kZero), size(kZero)
 {
 }
@@ -215,7 +215,7 @@ void SpawnVolumeDef::ParseBase(ape::xml::XmlElement* elem)
 
     elem->GetVec3(kAttr_RotationRange, &rotationRange.x, &kZero.x);
     ScaleVec3(rotationRange, kDegToRad);
-    elem->GetVec3(kAttr_InstPos, &field_30.x, &field_30.x);
+    elem->GetVec3(kAttr_InstPos, &instancePos.x, &instancePos.x);
     elem->GetVec3(kAttr_40, &field_40.x, &field_40.x);
     elem->GetVec3(kAttr_50, &field_50.x, &field_50.x);
     ScaleVec3(field_50, kDegToRad);
@@ -284,14 +284,14 @@ ape::Vec3 SpawnVolumeDefA::RandomVelocity(const ape::Vec3& direction) const
 {
     (void)direction;
     ape::Vec3 out;
-    out.x = field_80.x + ape::RandomRange(-field_90.x, field_90.x, ape::g_gameRandom);
-    out.y = field_80.y + ape::RandomRange(-field_90.y, field_90.y, ape::g_gameRandom);
-    out.z = field_80.z + ape::RandomRange(-field_90.z, field_90.z, ape::g_gameRandom);
+    out.x = ptVel.x + ape::RandomRange(-field_90.x, field_90.x, ape::g_gameRandom);
+    out.y = ptVel.y + ape::RandomRange(-field_90.y, field_90.y, ape::g_gameRandom);
+    out.z = ptVel.z + ape::RandomRange(-field_90.z, field_90.z, ape::g_gameRandom);
     out.pad = 0.0f;
     return out;
 }
 
-SpawnVolumeDefA::SpawnVolumeDefA() : field_80(kZero), field_90(kZero)
+SpawnVolumeDefA::SpawnVolumeDefA() : ptVel(kZero), field_90(kZero)
 {
     kind = kSpawnVolume_Placed;
 }
@@ -300,7 +300,7 @@ SpawnVolumeDefA::SpawnVolumeDefA() : field_80(kZero), field_90(kZero)
 void SpawnVolumeDefA::Parse(ape::xml::XmlElement* elem)
 {
     ParseBase(elem);
-    elem->GetVec3(kAttr_PtVel, &field_80.x, &field_80.x);
+    elem->GetVec3(kAttr_PtVel, &ptVel.x, &ptVel.x);
     elem->GetVec3(kAttr_A90, &field_90.x, &field_90.x);
 }
 
@@ -439,7 +439,7 @@ static ape::Matrix34 RandomLocalTransform(const ape::Vec4& rotation, const ape::
 
 // @func 0x000F6A68 SpawnEntitiesInVolume
 // NOTE: the volume's shape and size are not used here; every instance is
-// placed in the box +-field_40 around field_30.
+// placed in the box +-field_40 around instancePos.
 void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume, const SpawnRequest& request,
                            const ape::Vec3& forward, Entity* owner, SpawnedEntities* spawned)
 {
@@ -465,7 +465,7 @@ void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume
         // random point of the volume's box.
         ape::Matrix34 placed = RandomLocalTransform(volume.rotation, volume.rotationRange);
         ape::Matrix34NormalizeAxes(placed);
-        placed.translation = RandomAround(volume.field_30, volume.field_40);
+        placed.translation = RandomAround(volume.instancePos, volume.field_40);
         const ape::Matrix34 transform = Compose(placed, spawnFrame);
 
         Entity* entity = nullptr;
@@ -478,7 +478,7 @@ void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume
             placement.bits84 = (placement.bits84 & ~0x40000000u) | ((targetDef->hitFlags >> 31) << 30);
             placement.flags |= kDefClass_Item;
             const ape::Vec3 spin = RandomAround(volume.field_50, volume.field_60);
-            placement.settings.field_00 = volume.RandomVelocity(forward);
+            placement.settings.velocity = volume.RandomVelocity(forward);
             placement.settings.rotation = spin;
             entity = def->Spawn(&placement);
         } else {

@@ -83,7 +83,7 @@ bool TurretActor::Update(float dt)
     if (!def)
         return true;
     if (!(flags354 & 0x80)) {
-        Entity* found = FindEntity(field_2F4);
+        Entity* found = FindEntity(activationTrigger);
         linked = found && found->HasTypeBit(kTypeBit_Trigger) ? found : nullptr;
         if (linked)
             linked->AddRef();

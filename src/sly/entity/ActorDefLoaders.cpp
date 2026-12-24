@@ -307,14 +307,14 @@ struct TargetRangeActorDefDesc : ClassDefDesc {
         damage[0] = damage[2] = damage[4] = damage[7] = damage[9] = 0.0f;
     }
     uint32_t field_E0 = 0;      // 0xE0
-    uint32_t field_E4 = 0;      // 0xE4
-    ape::Vec3 field_F0{};       // 0xF0
+    uint32_t projDefName = 0;   // 0xE4
+    ape::Vec3 projOffset{};     // 0xF0
     uint32_t field_100 = 0;     // 0x100
     uint32_t field_104 = 0;     // 0x104
-    ape::Vec3 field_110{};      // 0x110
+    ape::Vec3 ropeOffset{};     // 0x110
     ape::Vec3 field_120{};      // 0x120
-    ape::Vec3 field_130{};      // 0x130
-    ape::Vec3 field_140{};      // 0x140
+    ape::Vec3 attachOffsetPos{};  // 0x130
+    ape::Vec3 attachOffsetRot{};  // 0x140
     uint32_t field_150 = 0;     // 0x150
     uint32_t field_154 = 0;     // 0x154
     float field_158 = 0.0f;     // 0x158
@@ -342,18 +342,18 @@ void TargetRangeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             }
         }
     }
-    elem->GetHash(ape::NameHash("ProjDefName"), &field_E4, field_E4);
-    elem->GetVec3(ape::NameHash("ProjOffset"), &field_F0.x, &field_F0.x);
+    elem->GetHash(ape::NameHash("ProjDefName"), &projDefName, projDefName);
+    elem->GetVec3(ape::NameHash("ProjOffset"), &projOffset.x, &projOffset.x);
     elem->GetHash(0xEFE3F2BEu, &field_100, field_100);
     elem->GetHash(0x80F96352u, &field_104, field_104);
-    elem->GetVec3(ape::NameHash("RopeOffset"), &field_110.x, &field_110.x);
+    elem->GetVec3(ape::NameHash("RopeOffset"), &ropeOffset.x, &ropeOffset.x);
     elem->GetVec3(0xE7590BDAu, &field_120.x, &field_120.x);
-    elem->GetVec3(ape::NameHash("AttachOffsetPos"), &field_130.x, &field_130.x);
-    elem->GetVec3(ape::NameHash("AttachOffsetRot"), &field_140.x, &field_140.x);
+    elem->GetVec3(ape::NameHash("AttachOffsetPos"), &attachOffsetPos.x, &attachOffsetPos.x);
+    elem->GetVec3(ape::NameHash("AttachOffsetRot"), &attachOffsetRot.x, &attachOffsetRot.x);
     constexpr float kDegToRad = 0.017453292f;
-    field_140.x *= kDegToRad;
-    field_140.y *= kDegToRad;
-    field_140.z *= kDegToRad;
+    attachOffsetRot.x *= kDegToRad;
+    attachOffsetRot.y *= kDegToRad;
+    attachOffsetRot.z *= kDegToRad;
     elem->GetHash(0x6350BDB4u, &field_150, field_150);
     elem->GetHash(0x04623C7Cu, &field_154, field_154);
     elem->GetFloat(0x81B5B597u, &field_158, field_158);
@@ -746,12 +746,12 @@ void InputMoverActorDefDesc::ParseControl(ape::xml::XmlElement* child, const Inp
             control.press.buttons = InputButtonMask(button);
         control.mode = InputMoverControl::kMode_Buttons;
         child->GetFloat(0xE1555935u, &control.press.field_14, defaults.press.field_14);
-        child->GetFloat(ape::NameHash("PtsDecay"), &control.press.field_18, defaults.press.field_18);
+        child->GetFloat(ape::NameHash("PtsDecay"), &control.press.ptsDecay, defaults.press.ptsDecay);
         child->GetFloat(0xE18D39E5u, &control.press.field_1C, defaults.press.field_1C);
         bool flag = false;
         child->GetBool(0x0E0CA78Cu, &flag, (defaults.press.flags24 & 0x80000000u) != 0);
         setBit(control.press.flags24, 0x80000000u, flag);
-        control.press.field_18 = std::max(control.press.field_18, 0.0f);
+        control.press.ptsDecay = std::max(control.press.ptsDecay, 0.0f);
         child->GetFloat(0x0C28FD40u, &control.press.field_20, defaults.press.field_20);
         break;
     }
@@ -963,8 +963,8 @@ struct RadiusActivateActorDefDesc : GadgetActorDefDesc {
     {
         typeBits |= kType_RadiusActivateActor;
     }
-    uint32_t field_140 = 0;             // 0x140 hash 0x53FFAFC2
-    float field_144 = 0.0f;             // 0x144 attribute "DetectRadius"
+    uint32_t activationTrigger = 0;     // 0x140 attribute "ActivationTrigger"
+    float detectRadius = 0.0f;          // 0x144 attribute "DetectRadius"
     uint32_t requiredCharacter = 0;     // 0x148 hash 0xCD839910
 
     // 0x001D3B80
@@ -980,18 +980,18 @@ void RadiusActivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xml
     uint32_t defaultHash = 0, defaultCharacter = 0;
     float defaultValue = 0.0f;
     if (const auto* other = SameClassParent<RadiusActivateActorDef>(parent, kType_RadiusActivateActor)) {
-        defaultHash = other->field_190;
-        defaultValue = other->field_194;
+        defaultHash = other->activationTrigger;
+        defaultValue = other->detectRadius;
         defaultCharacter = other->requiredCharacter;
     }
-    elem->GetHash(ape::NameHash("ActivationTrigger"), &field_140, defaultHash);
-    elem->GetFloat(ape::NameHash("DetectRadius"), &field_144, defaultValue);
+    elem->GetHash(ape::NameHash("ActivationTrigger"), &activationTrigger, defaultHash);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &detectRadius, defaultValue);
     elem->GetHash(0xCD839910u, &requiredCharacter, defaultCharacter);
 }
 
 // @func 0x001D3A24 RadiusActivateActorDef::RadiusActivateActorDef
 RadiusActivateActorDef::RadiusActivateActorDef(const RadiusActivateActorDefDesc& desc)
-    : GadgetActorDef(desc), field_190(desc.field_140), field_194(desc.field_144),
+    : GadgetActorDef(desc), activationTrigger(desc.activationTrigger), detectRadius(desc.detectRadius),
       requiredCharacter(desc.requiredCharacter)
 {
     desc.CopyTo(*this);
@@ -1097,7 +1097,7 @@ struct TurretActorDefDesc : GadgetActorDefDesc {
     uint32_t field_148 = 0;             // 0x148
     ape::Vec3 aimOffset{};              // 0x150
     uint32_t field_160 = 0;             // 0x160
-    uint32_t field_164 = 0;             // 0x164
+    uint32_t activationTrigger = 0;     // 0x164
     float floats168[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};   // 0x168..0x180
     float field_184 = 0.34906584f;      // 0x184 20 degrees
     float field_188 = 0.08726646f;      // 0x188 5 degrees
@@ -1122,7 +1122,7 @@ void TurretActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         defaults.field_144 = turret->field_194;
         defaults.field_148 = turret->field_198;
         defaults.field_160 = turret->field_1B0;
-        defaults.field_164 = turret->field_1B4;
+        defaults.activationTrigger = turret->activationTrigger;
         for (int i = 0; i < 7; ++i)
             defaults.floats168[i] = turret->field_1B8[i];
         defaults.field_184 = turret->field_1D4;
@@ -1138,7 +1138,7 @@ void TurretActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetHash(0xC72945F3u, &field_148, defaults.field_148);
     elem->GetVec3(ape::NameHash("TargetingOffset"), &aimOffset.x, &defaults.aimOffset.x);
     elem->GetHash(0x7242FC8Fu, &field_160, defaults.field_160);
-    elem->GetHash(ape::NameHash("ActivationTrigger"), &field_164, defaults.field_164);
+    elem->GetHash(ape::NameHash("ActivationTrigger"), &activationTrigger, defaults.activationTrigger);
     static constexpr uint32_t kFloatAttrs[7] = {0x09198A77u, ape::NameHash("AttackDelay"), 0x0B109E97u, 0x0B10795Bu,
                                                 0x0B13D227u, ape::NameHash("DetectRadius"), ape::NameHash("AttackRadius")};
     for (int i = 0; i < 7; ++i) {
@@ -1170,7 +1170,7 @@ void TurretActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
 // @func 0x001C9E34 TurretActorDef::TurretActorDef
 TurretActorDef::TurretActorDef(const TurretActorDefDesc& desc)
     : GadgetActorDef(desc), aimPartName(desc.aimPartName), field_194(desc.field_144), field_198(desc.field_148),
-      aimOffset(desc.aimOffset), field_1B0(desc.field_160), field_1B4(desc.field_164), field_1D4(desc.field_184),
+      aimOffset(desc.aimOffset), field_1B0(desc.field_160), activationTrigger(desc.activationTrigger), field_1D4(desc.field_184),
       field_1D8(desc.field_188), mode(desc.mode), field_1E0(desc.field_190), field_1E4(desc.bools194[0]),
       field_1E5(desc.bools194[1]), field_1E6(desc.bools194[2]), field_1E7(desc.bools194[3])
 {
@@ -1188,7 +1188,7 @@ struct PressSwitchActorDefDesc : GadgetActorDefDesc {
         typeBits |= kType_PressSwitchActor;
     }
     int32_t field_140 = -1;     // 0x140
-    uint32_t field_144 = 0;     // 0x144
+    uint32_t activationSpln = 0;  // 0x144
     float field_148 = 0.0f;     // 0x148
     uint32_t flags_14C = 0;     // 0x14C bits 30/31
 
@@ -1207,11 +1207,11 @@ void PressSwitchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     uint32_t defaultFlags = 0x40000000u;
     if (const auto* other = SameClassParent<PressSwitchActorDef>(parent, kType_PressSwitchActor)) {
         defaultIndex = other->field_190;
-        defaultHash = other->field_194;
+        defaultHash = other->activationSpln;
         defaultValue = other->field_198;
         defaultFlags = other->flags_19C & 0xC0000000u;
     }
-    elem->GetHash(ape::NameHash("ActivationSpln"), &field_144, defaultHash);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &activationSpln, defaultHash);
     elem->GetFloat(0x08C08CA8u, &field_148, defaultValue);
     ReadBitAttr(elem, 0xD28465E5u, flags_14C, defaultFlags, 31);
     ReadBitAttr(elem, 0xD02B978Au, flags_14C, defaultFlags, 30);
@@ -1221,7 +1221,7 @@ void PressSwitchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
 
 // @func 0x001C011C PressSwitchActorDef::PressSwitchActorDef
 PressSwitchActorDef::PressSwitchActorDef(const PressSwitchActorDefDesc& desc)
-    : GadgetActorDef(desc), field_190(desc.field_140), field_194(desc.field_144), field_198(desc.field_148)
+    : GadgetActorDef(desc), field_190(desc.field_140), activationSpln(desc.activationSpln), field_198(desc.field_148)
 {
     desc.CopyTo(*this);
     flags_19C = (flags_19C & 0x3FFFFFFFu) | (desc.flags_14C & 0xC0000000u);
@@ -1265,22 +1265,22 @@ void WindVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
         if (index >= WindVolumeActorDef::kVolumeCount)
             continue;
         WindVolumeActorDef::Volume& volume = volumes[index];
-        child->GetHash(ape::NameHash("PartName"), &volume.field_00, volume.field_00);
-        child->GetVec3(ape::NameHash("halfSize"), &volume.field_10.x, &volume.field_10.x);
-        child->GetVec3(ape::NameHash("OffsetPos"), &volume.field_20.x, &volume.field_20.x);
+        child->GetHash(ape::NameHash("PartName"), &volume.partName, volume.partName);
+        child->GetVec3(ape::NameHash("halfSize"), &volume.halfSize.x, &volume.halfSize.x);
+        child->GetVec3(ape::NameHash("OffsetPos"), &volume.offsetPos.x, &volume.offsetPos.x);
         const ape::Vec3 zero{};
         ape::Vec3 degrees{};
         if (child->GetVec3(ape::NameHash("OffsetRot"), &degrees.x, &zero.x) == ape::xml::kQuery_Ok)
             volume.rotation =
                 QuatFromEuler({degrees.x * kDegToRad, degrees.y * kDegToRad, degrees.z * kDegToRad, 0.0f});
-        child->GetBool(ape::NameHash("isAabb"), &volume.field_40, volume.field_40);
-        child->GetBool(ape::NameHash("IsKeyframed"), &volume.field_41, volume.field_41);
+        child->GetBool(ape::NameHash("isAabb"), &volume.isAabb, volume.isAabb);
+        child->GetBool(ape::NameHash("IsKeyframed"), &volume.isKeyframed, volume.isKeyframed);
         // NOTE: the console parses the "WindType" attribute here into a
         // temporary and drops it.
         child->GetFloat(ape::NameHash("WindStrength"), &volume.field_50, volume.field_50);
-        child->GetFloat(ape::NameHash("RampUp"), &volume.field_48, volume.field_48);
-        child->GetFloat(ape::NameHash("RampDown"), &volume.field_4C, volume.field_4C);
-        child->GetFloat(ape::NameHash("resistance"), &volume.field_54, volume.field_54);
+        child->GetFloat(ape::NameHash("RampUp"), &volume.rampUp, volume.rampUp);
+        child->GetFloat(ape::NameHash("RampDown"), &volume.rampDown, volume.rampDown);
+        child->GetFloat(ape::NameHash("resistance"), &volume.resistance, volume.resistance);
     }
 }
 
@@ -1302,7 +1302,7 @@ struct PressDeactivateActorDefDesc : GadgetActorDefDesc {
     }
     ape::ApeTArray<uint32_t> lightNames{4, nullptr, true};   // 0x140
     ape::ApeTArray<int32_t> bodyParts{4, nullptr, true};     // 0x154
-    float field_168 = -1.0f;            // 0x168
+    float activationTime = -1.0f;       // 0x168
     bool options[4] = {};               // 0x16C
 
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -1325,7 +1325,7 @@ void PressDeactivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xm
             lightNames.PushBack(name);
         for (int32_t part : other->bodyParts)
             bodyParts.PushBack(part);
-        defaultValue = other->field_1B8;
+        defaultValue = other->activationTime;
         defaultOptions[0] = other->restartWhenWaiting;
         defaultOptions[1] = other->unlightOnSlot3;
         defaultOptions[2] = other->unlightOnSlot4;
@@ -1353,7 +1353,7 @@ void PressDeactivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xm
         }
     }
 
-    elem->GetFloat(ape::NameHash("ActivationTime"), &field_168, defaultValue);
+    elem->GetFloat(ape::NameHash("ActivationTime"), &activationTime, defaultValue);
     static constexpr uint32_t kOptionAttrs[4] = {ape::NameHash("RampUpDeactivate"), 0xB10A3CDEu, 0x89D243B8u, 0x428E4540u};
     for (int i = 0; i < 4; ++i)
         elem->GetBool(kOptionAttrs[i], &options[i], defaultOptions[i]);
@@ -1361,7 +1361,7 @@ void PressDeactivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xm
 
 // @func 0x001C1D4C PressDeactivateActorDef::PressDeactivateActorDef
 PressDeactivateActorDef::PressDeactivateActorDef(const PressDeactivateActorDefDesc& desc)
-    : GadgetActorDef(desc), field_1B8(desc.field_168), restartWhenWaiting(desc.options[0]),
+    : GadgetActorDef(desc), activationTime(desc.activationTime), restartWhenWaiting(desc.options[0]),
       unlightOnSlot3(desc.options[1]), unlightOnSlot4(desc.options[2]), lightHasBodies(desc.options[3])
 {
     desc.CopyTo(*this);
@@ -1382,13 +1382,13 @@ struct DamageVolumeActorDefDesc : GadgetActorDefDesc {
         typeBits |= kType_DamageVolumeActor;
     }
     ape::Vec3 angles{};                 // 0x140
-    float field_150 = 0.0f;             // 0x150
+    float damageAmount = 0.0f;          // 0x150
     float field_154 = -1.0f;            // 0x154
-    float field_158 = 0.0f;             // 0x158
-    uint32_t field_15C = 0;             // 0x15C
-    uint32_t field_160 = 0;             // 0x160
-    float field_164 = -1.0f;            // 0x164
-    float field_168 = -1.0f;            // 0x168
+    float knockbackImpulse = 0.0f;      // 0x158
+    uint32_t activationSpln = 0;        // 0x15C
+    uint32_t activationTrigger = 0;     // 0x160
+    float detectRadius = -1.0f;         // 0x164
+    float activationRadius = -1.0f;     // 0x168
     bool flag16C = false;               // 0x16C
     bool flag16D = false;               // 0x16D
     bool options[9] = {};               // 0x16E bits 30..22 of the definition's options
@@ -1412,13 +1412,13 @@ void DamageVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
     bool defaultOptions[9] = {};
     DamageVolumeActorDef::Volume defaultVolumes[DamageVolumeActorDef::kVolumeCount];
     if (const auto* other = SameClassParent<DamageVolumeActorDef>(parent, kType_DamageVolumeActor)) {
-        defaultFloats[0] = other->field_1A0;
+        defaultFloats[0] = other->damageAmount;
         defaultFloats[1] = other->triggerDelay;
-        defaultFloats[2] = other->field_1A8;
-        defaultHashes[0] = other->field_1AC;
-        defaultHashes[1] = other->field_1B0;
-        default164 = other->field_1B4;
-        default168 = other->field_1B8;
+        defaultFloats[2] = other->knockbackImpulse;
+        defaultHashes[0] = other->activationSpln;
+        defaultHashes[1] = other->activationTrigger;
+        default164 = other->detectRadius;
+        default168 = other->activationRadius;
         for (int i = 0; i < 9; ++i)
             defaultOptions[i] = (other->options >> (30 - i)) & 1;
         for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i)
@@ -1431,13 +1431,13 @@ void DamageVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
         angles.y *= kDegToRad;
         angles.z *= kDegToRad;
     }
-    elem->GetFloat(ape::NameHash("DamageAmount"), &field_150, defaultFloats[0]);
+    elem->GetFloat(ape::NameHash("DamageAmount"), &damageAmount, defaultFloats[0]);
     elem->GetFloat(0x7BC2B446u, &field_154, defaultFloats[1]);
-    elem->GetFloat(ape::NameHash("KnockbackImpulse"), &field_158, defaultFloats[2]);
-    elem->GetHash(ape::NameHash("ActivationSpln"), &field_15C, defaultHashes[0]);
-    elem->GetHash(ape::NameHash("ActivationTrigger"), &field_160, defaultHashes[1]);
-    elem->GetFloat(ape::NameHash("DetectRadius"), &field_164, default164);
-    elem->GetFloat(ape::NameHash("ActivationRadius"), &field_168, default168);
+    elem->GetFloat(ape::NameHash("KnockbackImpulse"), &knockbackImpulse, defaultFloats[2]);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &activationSpln, defaultHashes[0]);
+    elem->GetHash(ape::NameHash("ActivationTrigger"), &activationTrigger, defaultHashes[1]);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &detectRadius, default164);
+    elem->GetFloat(ape::NameHash("ActivationRadius"), &activationRadius, default168);
     elem->GetBool(0xBC50985Bu, &flag16C, false);
     elem->GetBool(ape::NameHash("AllowItems"), &flag16D, false);
     static constexpr uint32_t kOptionAttrs[9] = {0xA4AC4BB2u, 0xC56C09B3u, 0x9698E4BFu, 0xA8F641D7u, 0xC53B9DE4u,
@@ -1456,20 +1456,20 @@ void DamageVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
         if (index >= DamageVolumeActorDef::kVolumeCount)
             continue;
         DamageVolumeActorDef::Volume& volume = volumes[index];
-        child->GetHash(ape::NameHash("PartName"), &volume.field_00, volume.field_00);
-        child->GetVec3(ape::NameHash("halfSize"), &volume.field_10.x, &volume.field_10.x);
-        child->GetVec3(ape::NameHash("OffsetPos"), &volume.field_20.x, &volume.field_20.x);
+        child->GetHash(ape::NameHash("PartName"), &volume.partName, volume.partName);
+        child->GetVec3(ape::NameHash("halfSize"), &volume.halfSize.x, &volume.halfSize.x);
+        child->GetVec3(ape::NameHash("OffsetPos"), &volume.offsetPos.x, &volume.offsetPos.x);
         ape::Vec3 degrees{};
         if (child->GetVec3(ape::NameHash("OffsetRot"), &degrees.x, &zero.x) == ape::xml::kQuery_Ok)
             volume.rotation =
                 QuatFromEuler({degrees.x * kDegToRad, degrees.y * kDegToRad, degrees.z * kDegToRad, 0.0f});
-        child->GetHash(ape::NameHash("ReactType"), &volume.field_40, volume.field_40);
-        child->GetBool(ape::NameHash("isAabb"), &volume.field_44, volume.field_44);
-        child->GetBool(ape::NameHash("IsKeyframed"), &volume.field_45, volume.field_45);
+        child->GetHash(ape::NameHash("ReactType"), &volume.reactType, volume.reactType);
+        child->GetBool(ape::NameHash("isAabb"), &volume.isAabb, volume.isAabb);
+        child->GetBool(ape::NameHash("IsKeyframed"), &volume.isKeyframed, volume.isKeyframed);
     }
 
-    field_150 = std::max(field_150, 0.0f);
-    field_158 = std::max(field_158, 0.0f);
+    damageAmount = std::max(damageAmount, 0.0f);
+    knockbackImpulse = std::max(knockbackImpulse, 0.0f);
     // The first two options exclude each other.
     if (options[0] && options[1])
         options[0] = options[1] = false;
@@ -1477,9 +1477,9 @@ void DamageVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
 
 // @func 0x001C463C DamageVolumeActorDef::DamageVolumeActorDef
 DamageVolumeActorDef::DamageVolumeActorDef(const DamageVolumeActorDefDesc& desc)
-    : GadgetActorDef(desc), angles(desc.angles), field_1A0(desc.field_150), triggerDelay(desc.field_154),
-      field_1A8(desc.field_158), field_1AC(desc.field_15C), field_1B0(desc.field_160), field_1B4(desc.field_164),
-      field_1B8(desc.field_168)
+    : GadgetActorDef(desc), angles(desc.angles), damageAmount(desc.damageAmount), triggerDelay(desc.field_154),
+      knockbackImpulse(desc.knockbackImpulse), activationSpln(desc.activationSpln), activationTrigger(desc.activationTrigger), detectRadius(desc.detectRadius),
+      activationRadius(desc.activationRadius)
 {
     desc.CopyTo(*this);
     options &= 0x8000FFFFu;
@@ -1702,14 +1702,14 @@ EntityDef* CreateTargetRangeActorDef(ape::xml::XmlElement* root, ape::xml::XmlEl
     desc.Parse(root, elem, loader, parent);
     auto* def = new TargetRangeActorDef(desc);
     def->field_130 = desc.field_E0;
-    def->field_134 = desc.field_E4;
-    def->field_140 = desc.field_F0;
+    def->projDefName = desc.projDefName;
+    def->projOffset = desc.projOffset;
     def->field_150 = desc.field_100;
     def->field_154 = desc.field_104;
-    def->field_160 = desc.field_110;
+    def->ropeOffset = desc.ropeOffset;
     def->field_170 = desc.field_120;
-    def->field_180 = desc.field_130;
-    def->field_190 = desc.field_140;
+    def->attachOffsetPos = desc.attachOffsetPos;
+    def->attachOffsetRot = desc.attachOffsetRot;
     def->field_1A0 = desc.field_150;
     def->field_1A4 = desc.field_154;
     def->field_1A8 = desc.field_158;
@@ -1835,10 +1835,10 @@ EntityDef* CreateSpringboardActorDef(ape::xml::XmlElement* root, ape::xml::XmlEl
     const auto* other = SameClassParent<SpringboardActorDef>(parent, kType_ScriptObject);
     float value = 0.0f;
     ape::Vec3 vector{};
-    elem->GetFloat(ape::NameHash("LaunchVel"), &value, other ? other->field_130 : 0.0f);
+    elem->GetFloat(ape::NameHash("LaunchVel"), &value, other ? other->launchVel : 0.0f);
     elem->GetVec3(ape::NameHash("LaunchRot"), &vector.x, &vector.x);
     auto* def = new SpringboardActorDef(desc);
-    def->field_130 = value;
+    def->launchVel = value;
     def->field_140 = vector;
     delete desc.parts;
     return def;

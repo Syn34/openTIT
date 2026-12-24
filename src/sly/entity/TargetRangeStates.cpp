@@ -686,7 +686,7 @@ void TargetRangeActor::LaunchFlightArrow()
     if ((tweenFlags & kTween_Dangling) && field_328 && field_32C) {
         const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
         field_338 = SpawnRopePiece(field_328, uint32_t(int(g_tgtRangeFlightDanglingSegments)), transform,
-                                   field_32C->object, nullptr, tweenDef->field_160, tweenDef->field_170);
+                                   field_32C->object, nullptr, tweenDef->ropeOffset, tweenDef->field_170);
         if (auto* rope = static_cast<RopeEntity*>(field_338)) {
             rope->SetNoGravity(false);
             rope->SetRopeObjectVisible(false);
@@ -908,7 +908,7 @@ void TargetRangeActor::StringRopeToArrow(PhysicalEntity& arrow)
         endOffset = {bone.translation.x - origin.x, bone.translation.y - origin.y, bone.translation.z - origin.z, 0.0f};
     }
     field_334 = SpawnRopePiece(field_324, ropeSegmentCount, transform, field_330->object, object,
-                               tweenDef->field_160, endOffset);
+                               tweenDef->ropeOffset, endOffset);
     if (auto* rope = static_cast<RopeEntity*>(field_334)) {
         rope->SetNoGravity(false);
         rope->SetRopeObjectVisible(true);

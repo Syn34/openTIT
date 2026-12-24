@@ -62,7 +62,7 @@ ape::Matrix34 AttachedVolumeTransform(const Entity& actor, const Volume& volume,
         out = actor.BoneTransform(bone, true, true);
     else
         out = actor.transform;
-    out.translation = TransformPoint(out, volume.field_20);
+    out.translation = TransformPoint(out, volume.offsetPos);
     ape::Matrix34PreMultiply(out, local);
     ape::Matrix34NormalizeAxes(out);
     return out;
@@ -130,10 +130,10 @@ Entity* DamageVolumeActorDef::Spawn(EntityPlacement* placement)
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
-    desc.field_F0 = field_1AC;
-    desc.field_F4 = field_1B0;
-    desc.field_F8 = field_1B4;
-    desc.field_FC = field_1B8;
+    desc.activationSpln = activationSpln;
+    desc.activationTrigger = activationTrigger;
+    desc.detectRadius = detectRadius;
+    desc.activationRadius = activationRadius;
     if (options & (1u << 22))
         desc.flags_2E0 |= 1u << 30;
     desc.typeBits[1] |= 0x400000u;
@@ -145,9 +145,9 @@ Entity* DamageVolumeActorDef::Spawn(EntityPlacement* placement)
 
 // @func 0x001C5A80 DamageVolumeActor::DamageVolumeActor
 DamageVolumeActor::DamageVolumeActor(const objects::DamageVolumeActorInstanceDesc& desc)
-    : GadgetActor(desc), attachedName(desc.field_F4), splineName(desc.field_F0),
-      rangeSqA(desc.field_F8 >= 0.0f ? desc.field_F8 * desc.field_F8 : -1.0f),
-      holdTime(desc.field_FC >= 0.0f ? desc.field_FC * desc.field_FC : -1.0f)
+    : GadgetActor(desc), attachedName(desc.activationTrigger), splineName(desc.activationSpln),
+      rangeSqA(desc.detectRadius >= 0.0f ? desc.detectRadius * desc.detectRadius : -1.0f),
+      holdTime(desc.activationRadius >= 0.0f ? desc.activationRadius * desc.activationRadius : -1.0f)
 {
     const auto* d = static_cast<const DamageVolumeActorDef*>(desc.def);
     occupancyFlags &= 0x03FFFFFFu;
@@ -162,20 +162,20 @@ DamageVolumeActor::DamageVolumeActor(const objects::DamageVolumeActorInstanceDes
         record.phantom = nullptr;
         record.entity = nullptr;
         if (placed) {
-            record.followAttach = volumeAt(i).field_45;
+            record.followAttach = volumeAt(i).isKeyframed;
             ResolveAttachPoint(*this, volumeAt(i).name, record);
         } else {
-            record.followAttach = d->volumes[i].field_45;
-            ResolveAttachPoint(*this, d->volumes[i].field_00, record);
+            record.followAttach = d->volumes[i].isKeyframed;
+            ResolveAttachPoint(*this, d->volumes[i].partName, record);
         }
     }
     if ((d->options & ((1u << 30) | (1u << 29))) && splineName != 0)
         occupancyFlags |= kOccupancy_LookupPending;
 
     for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i) {
-        const ape::Vec3& halfExtents = placed ? volumeAt(i).field_10 : d->volumes[i].field_10;
-        const bool aabb = placed ? volumeAt(i).field_44 : d->volumes[i].field_44;
-        const uint32_t reactType = placed ? volumeAt(i).field_40 : d->volumes[i].field_40;
+        const ape::Vec3& halfExtents = placed ? volumeAt(i).halfSize : d->volumes[i].halfSize;
+        const bool aabb = placed ? volumeAt(i).isAabb : d->volumes[i].isAabb;
+        const uint32_t reactType = placed ? volumeAt(i).reactType : d->volumes[i].reactType;
         if (!HasSize(halfExtents))
             continue;
         const ape::Matrix34 transform = VolumeTransform(i);
@@ -195,9 +195,9 @@ DamageVolumeActor::DamageVolumeActor(const objects::DamageVolumeActorInstanceDes
         triggerDesc.navObstacle = false;
         triggerDesc.rotation = d->angles;
         triggerDesc.reactType = reactType;
-        triggerDesc.amount = d->field_1A0;
+        triggerDesc.amount = d->damageAmount;
         triggerDesc.value2 = 0.0f;
-        triggerDesc.knockback = d->field_1A8;
+        triggerDesc.knockback = d->knockbackImpulse;
         triggerDesc.flags[0] = (d->options & (1u << 26)) != 0;
         triggerDesc.flags[1] = (d->options & (1u << 25)) != 0;
         triggerDesc.flags[2] = false;
@@ -228,7 +228,7 @@ void DamageVolumeActor::SetTransform(const ape::Matrix34& m)
 {
     ActorEntity::SetTransform(m);
     const auto* d = static_cast<const DamageVolumeActorDef*>(def);
-    PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_45; });
+    PlaceTriggers(*this, [d](int i) { return d->volumes[i].isKeyframed; });
 }
 
 // @func 0x001C7268 DamageVolumeActor::UpdatePlayerRange
@@ -388,18 +388,18 @@ WindVolumeActor::WindVolumeActor(const objects::GadgetActorInstanceDesc& desc) :
     for (int i = 0; i < WindVolumeActorDef::kVolumeCount; ++i) {
         tracked[i].phantom = nullptr;
         tracked[i].entity = nullptr;
-        ResolveAttachPoint(*this, d->volumes[i].field_00, tracked[i]);
+        ResolveAttachPoint(*this, d->volumes[i].partName, tracked[i]);
     }
 
     // A wind trigger for every volume with a size, disabled until the
     // actor's states turn it on.
     for (int i = 0; i < WindVolumeActorDef::kVolumeCount; ++i) {
         const WindVolumeActorDef::Volume& volume = d->volumes[i];
-        if (!HasSize(volume.field_10))
+        if (!HasSize(volume.halfSize))
             continue;
         const ape::Matrix34 transform = VolumeTransform(i);
         Tracked& record = tracked[i];
-        record.phantom = CreateVolume(volume.field_10, transform, volume.field_40);
+        record.phantom = CreateVolume(volume.halfSize, transform, volume.isAabb);
         if (!record.phantom)
             continue;
 
@@ -407,7 +407,7 @@ WindVolumeActor::WindVolumeActor(const objects::GadgetActorInstanceDesc& desc) :
         triggerDesc.typeBits[0] |= 0x00400000u;
         triggerDesc.typeBits[1] |= 0x2u;   // wind trigger type bit
         triggerDesc.volume = record.phantom;
-        triggerDesc.aabbVolume = volume.field_40;
+        triggerDesc.aabbVolume = volume.isAabb;
         triggerDesc.ownsVolume = false;
         triggerDesc.startEnabled = false;
         triggerDesc.playersOnly = false;
@@ -416,9 +416,9 @@ WindVolumeActor::WindVolumeActor(const objects::GadgetActorInstanceDesc& desc) :
         triggerDesc.field_9C = 0;
         triggerDesc.windType = volume.field_44;
         triggerDesc.field_A4 = volume.field_50;
-        triggerDesc.field_A8 = volume.field_48;
-        triggerDesc.field_AC = volume.field_4C;
-        triggerDesc.field_B0 = volume.field_54;
+        triggerDesc.rampUp = volume.rampUp;
+        triggerDesc.rampDown = volume.rampDown;
+        triggerDesc.resistance = volume.resistance;
 
         auto* trigger = new objects::WindTrigger(triggerDesc);
         record.entity = trigger;
@@ -442,7 +442,7 @@ void WindVolumeActor::SetTransform(const ape::Matrix34& m)
 {
     ActorEntity::SetTransform(m);
     const auto* d = static_cast<const WindVolumeActorDef*>(def);
-    PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
+    PlaceTriggers(*this, [d](int i) { return d->volumes[i].isKeyframed; });
 }
 
 // @func 0x001C9A28 WindVolumeActor::Update
@@ -454,7 +454,7 @@ bool WindVolumeActor::Update(float dt)
     // something else; its volumes then follow every frame.
     if (flags & 0x00000200u) {
         const auto* d = static_cast<const WindVolumeActorDef*>(def);
-        PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
+        PlaceTriggers(*this, [d](int i) { return d->volumes[i].isKeyframed; });
     }
     return true;
 }

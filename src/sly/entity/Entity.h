@@ -700,7 +700,7 @@ public:
     uint64_t classBits = 0;                        // 0xB8 EntityClassBits
     uint32_t typeBits[3] = {};                     // 0xC0 bitset of entity types (words +0xC0..+0xC8)
     uint32_t renderId = 0;                         // 0xCC
-    float field_D0 = -1.0f;                        // 0xD0 square of EntityInstanceDesc::field_84 (-1: none)
+    float field_D0 = -1.0f;                        // 0xD0 square of EntityInstanceDesc::cullDist (-1: none)
     float cullDistance = 0.0f;                     // 0xD4
     EntityDef* def = nullptr;                      // 0xD8
     // Name hash of the definition, 0 without one.

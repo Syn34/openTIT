@@ -584,8 +584,8 @@ void PressDeactivateActor::UpdateTouch(float dt)
         return;
     }
     // NOTE: the console unlights only when the touch was no longer than
-    // field_258; a longer one leaves the light on.
-    if ((lightFlags & 0x80) && field_258 > 0.0f && touchTime <= field_258) {
+    // activationTime; a longer one leaves the light on.
+    if ((lightFlags & 0x80) && activationTime > 0.0f && touchTime <= activationTime) {
         PlaySlot(1, true);
         lightFlags &= ~0x80;
     }
@@ -1299,7 +1299,7 @@ TargetRangeActor::TargetRangeActor(const objects::TargetRangeActorInstanceDesc& 
     field_390[1] = desc.names[5];
     field_390[2] = desc.names[6] ? desc.names[6] : kTweenDefaultName398;
     field_390[3] = desc.names[7];
-    chargeTime = desc.field_108;
+    chargeTime = desc.chargeSpeed;
     field_3D0 = desc.field_110;
 
     // Option bytes 0..7 of the description become tween flags 30, 27..23,
@@ -1313,7 +1313,7 @@ TargetRangeActor::TargetRangeActor(const objects::TargetRangeActorInstanceDesc& 
     field_348 = desc.names[3];
 
     const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
-    field_1F8 = FindDefWithClass(desc.names[0] ? desc.names[0] : tweenDef->field_134, kTweenFiredDefClass);
+    field_1F8 = FindDefWithClass(desc.names[0] ? desc.names[0] : tweenDef->projDefName, kTweenFiredDefClass);
     if (const uint32_t offered = desc.names[1] ? desc.names[1] : tweenDef->field_150)
         field_324 = FindDefWithType(offered, kTweenOfferedDefType);
     if (tweenDef->field_154)
@@ -1401,7 +1401,7 @@ Entity* TargetRangeActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments,
     const bool ropeFlag = (tweenFlags & 0x00040000u) != 0;   // tween flag 18 (option byte 6)
     objects::RopePlacement placement(name, pieceDef, source, frame, ape::Vec3{1.0f, 1.0f, 1.0f, 0.0f}, true, false, 0,
                                      endObject, startOffset, endOffset, segments, ropeFlag);
-    placement.field_7C = 4.0f * float(g_entityCullDistDefault);
+    placement.cullDist = 4.0f * float(g_entityCullDistDefault);
     return field_324->Spawn(&placement);
 }
 
@@ -1451,8 +1451,8 @@ void TargetRangeActor::CutRope(uint32_t segment)
 
     const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     ape::world::ApeObj* anchor = field_330->object;
-    field_33C[0] = SpawnRopePiece(field_324, cut, transform, anchor, nullptr, tweenDef->field_160, tweenDef->field_170);
-    field_33C[1] = SpawnRopePiece(field_324, ropeSegmentCount - cut, endFrame, anchor, nullptr, tweenDef->field_160,
+    field_33C[0] = SpawnRopePiece(field_324, cut, transform, anchor, nullptr, tweenDef->ropeOffset, tweenDef->field_170);
+    field_33C[1] = SpawnRopePiece(field_324, ropeSegmentCount - cut, endFrame, anchor, nullptr, tweenDef->ropeOffset,
                                   tweenDef->field_170);
     auto* upper = static_cast<RopeEntity*>(field_33C[0]);
     auto* lower = static_cast<RopeEntity*>(field_33C[1]);
@@ -1546,9 +1546,9 @@ void TargetRangeActor::UpdateUserFrame()
     constexpr uint32_t kGroundFilter = 0xD;
     const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     ape::Quat rotation;
-    ape::QuatFromEuler(tweenDef->field_190.x, tweenDef->field_190.y, tweenDef->field_190.z, rotation);
+    ape::QuatFromEuler(tweenDef->attachOffsetRot.x, tweenDef->attachOffsetRot.y, tweenDef->attachOffsetRot.z, rotation);
     ape::Matrix34 local;
-    ape::Matrix34FromQuat(local, rotation, tweenDef->field_180);
+    ape::Matrix34FromQuat(local, rotation, tweenDef->attachOffsetPos);
     userFrame = transform;
     ape::Matrix34PreMultiply(userFrame, local);
 
@@ -1977,7 +1977,7 @@ bool TimedStealProp::UpdateUseState()
     }
 
     const float progress = anim->LayerTime(false, 0) / anim->LayerDuration(0);
-    if (progress >= field_1F8) {
+    if (progress >= stealTime) {
         if (attached && animScript) {
             ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_Usable);
             if (var && var->GetType() == ape::AnimScriptVarType::Int && var->GetInt() != 0) {
@@ -2087,7 +2087,7 @@ bool TimedStealProp::CanInteractWith(Entity* other, int kind, float* priority)
 
 // @func 0x001F54E8 TimedStealProp::TimedStealProp
 TimedStealProp::TimedStealProp(const objects::TimedStealPropInstanceDesc& desc)
-    : ActorEntity(desc), field_1F8(desc.field_100), useTime(desc.field_104), field_200(desc.field_108),
+    : ActorEntity(desc), stealTime(desc.stealTime), useTime(desc.failDamage), field_200(desc.field_108),
       field_204(desc.field_10C), field_210(desc.field_E0), rotation(desc.rotation), attachedDef(desc.field_D0)
 {
     if (desc.field_110) {
@@ -2105,8 +2105,8 @@ Entity* TimedStealPropDef::Spawn(EntityPlacement* placement)
     desc.field_D0 = field_130;
     desc.field_E0 = field_140;
     desc.rotation = rotation;
-    desc.field_100 = field_160[0];
-    desc.field_104 = field_160[1];
+    desc.stealTime = field_160[0];
+    desc.failDamage = field_160[1];
     desc.field_108 = field_160[2];
     desc.field_10C = field_16C;
     placement->FillInstanceDesc(desc);

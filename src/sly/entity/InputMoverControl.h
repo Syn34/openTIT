@@ -24,7 +24,7 @@ struct InputMoverControl {
         struct {
             uint32_t buttons;       // +0x10 InputButtonMask of hash "ButtonType"
             float field_14;         // attribute 0xE1555935
-            float field_18;         // attribute "PtsDecay" (not negative)
+            float ptsDecay;         // attribute "PtsDecay" (not negative)
             float field_1C;         // attribute 0xE18D39E5
             float field_20;         // attribute 0x0C28FD40
             uint32_t flags24;       // bit 31: attribute 0x0E0CA78C

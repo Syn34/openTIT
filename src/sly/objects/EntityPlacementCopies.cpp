@@ -25,9 +25,9 @@ void CopyXYZ(ape::Vec3& to, const ape::Vec3& from)
 
 void CopyPhysical(PhysicalSettings& to, const PhysicalSettings& from)
 {
-    CopyXYZ(to.field_00, from.field_00);
+    CopyXYZ(to.velocity, from.velocity);
     CopyXYZ(to.rotation, from.rotation);
-    to.field_20 = from.field_20;
+    to.gravityScalar = from.gravityScalar;
 }
 
 // Appends the 0x4A meaningful bytes of every override record.
@@ -53,8 +53,8 @@ void ScriptedEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) con
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_B8 = field_DC;
-    desc.field_BC = field_E0;
+    desc.healthMax = healthMax;
+    desc.scriptLifetime = scriptLifetime;
     desc.field_C0 = field_E4;
     desc.field_C4 = field_E8;
     AppendOverrides(desc.overridesA, overridesA);
@@ -109,8 +109,8 @@ void AlterEgoPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.user = user;
-    desc.field_F8 = field_118;
-    desc.field_FC = field_11C;
+    desc.mass = mass;
+    desc.gravityScalar = gravityScalar;
     desc.field_100[0] = field_120[0];
     desc.field_100[1] = field_120[1];
     // Placement bit 30 decides description flag 12 again.
@@ -127,15 +127,15 @@ void SystemCrackerShipPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) 
         return;
     auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
-    desc.field_F4 = field_114;
+    desc.speed = speed;
     desc.field_F8 = field_118;
-    desc.field_FC = field_11C;
-    desc.field_100 = field_120;
-    desc.field_104 = field_124;
-    desc.field_108 = field_128;
-    desc.field_10C = field_12C;
+    desc.stopDamp = stopDamp;
+    desc.rotDamp = rotDamp;
+    desc.rotStrength = rotStrength;
+    desc.reticle = reticle;
+    desc.reticleDistance = reticleDistance;
     desc.field_110 = field_130;
-    desc.field_114 = field_134;
+    desc.gunObj = gunObj;
     desc.field_118 = field_138;
     desc.field_11C = field_13C;
     desc.field_120 = field_140;
@@ -151,14 +151,14 @@ void SystemCrackerDronePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc)
         return;
     auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
-    desc.field_F4 = field_114;
-    desc.field_F8 = field_118;
-    desc.field_FC = field_11C;
+    desc.speed = speed;
+    desc.turnSpeed = turnSpeed;
+    desc.shootRadius = shootRadius;
     desc.field_100 = field_120;
-    desc.field_104 = field_124;
+    desc.gunObject = gunObject;
     desc.field_108 = field_128;
     desc.field_10C = field_12C;
-    desc.field_110 = field_130;
+    desc.radius = radius;
     desc.field_114 = field_134;
     desc.field_118 = field_138;
     desc.field_11C = field_13C;
@@ -221,7 +221,7 @@ void GadgetActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_EC = field_10C;
+    desc.timeOffset = timeOffset;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotTimes[i];
     // Flags 17-31 give way to the sound flag.
@@ -262,7 +262,7 @@ void PushBlockPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_DC = field_100;
+    desc.moveSpeed = moveSpeed;
     for (const Entry& entry : field_EC)
         desc.field_C8.PushBack(entry);
 }
@@ -293,9 +293,9 @@ void SpringboardActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_E0 = field_100;
+    desc.launchVel = launchVel;
     for (int i = 0; i < 3; ++i) {
-        desc.field_D0[i] = field_F0[i];
+        desc.field_D0[i] = launchRot[i];
         desc.field_E8[i] = field_108[i];
     }
 }
@@ -331,7 +331,7 @@ void PressDeactivateActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDes
 {
     GadgetActorPlacement::FillInstanceDesc(baseDesc);
     if (auto* typed = TypedDesc<PressDeactivateActorInstanceDesc>(baseDesc, name))
-        typed->field_F0 = field_110;
+        typed->activationTime = activationTime;
 }
 
 // @func 0x001C6FB0 DamageVolumeActorPlacement::FillInstanceDesc
@@ -342,10 +342,10 @@ void DamageVolumeActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) 
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_F0 = field_110;
-    desc.field_F4 = field_114;
-    desc.field_F8 = field_118;
-    desc.field_FC = field_11C;
+    desc.activationSpln = activationSpln;
+    desc.activationTrigger = activationTrigger;
+    desc.detectRadius = detectRadius;
+    desc.activationRadius = activationRadius;
     desc.flags_2E0 = TakeTopBits(desc.flags_2E0, flags_300);
     desc.records = records;
 }
@@ -358,7 +358,7 @@ void TurretActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_F0 = field_110;
+    desc.activationTrigger = activationTrigger;
     for (int i = 0; i < 7; ++i)
         desc.field_F4[i] = field_114[i];
     desc.field_110 = field_130;
@@ -374,8 +374,8 @@ void RadiusActivateActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc
     if (!typed)
         return;
     auto& desc = *typed;
-    desc.field_F0 = field_110;
-    desc.field_F4 = field_114;
+    desc.activationTrigger = activationTrigger;
+    desc.detectRadius = detectRadius;
 }
 
 // @func 0x001D80C4 InputMoverActorPlacement::FillInstanceDesc
@@ -386,7 +386,7 @@ void InputMoverActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) co
     if (!typed)
         return;
     auto& desc = *typed;
-    CopyXYZ(desc.field_D0, field_F0);
+    CopyXYZ(desc.field_D0, camOffset);
     CopyXYZ(desc.field_E0, field_100);
     for (int i = 0; i < 4; ++i)
         desc.field_F0[i] = field_110[i];
@@ -434,8 +434,8 @@ void TargetRangeActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
     desc.field_D8[1] = field_F8[1];
     for (int i = 0; i < 9; ++i)
         desc.names[i] = names[i];
-    desc.field_104 = field_124;
-    desc.field_108 = field_128;
+    desc.projectileSpeed = projectileSpeed;
+    desc.chargeSpeed = chargeSpeed;
     desc.field_10C = field_12C;
     desc.field_110 = field_130;
     for (int i = 0; i < 8; ++i)
@@ -477,8 +477,8 @@ void ItemPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
         return;
     auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
-    desc.field_F4 = field_114;
-    desc.field_F8 = field_118;
+    desc.mass = mass;
+    desc.gravityScalar = gravityScalar;
     desc.flags = (desc.flags & ~EntityInstanceDesc::kDesc_PlacementBit30) |
                  ((bits84 >> 18) & EntityInstanceDesc::kDesc_PlacementBit30);
     desc.field_FC = field_11C;
@@ -504,8 +504,8 @@ void TimedStealPropPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) con
     CopyXYZ(desc.field_E0, field_100);
     desc.rotation = rotation;
     desc.field_D0 = field_F0;
-    desc.field_100 = field_120;
-    desc.field_104 = field_124;
+    desc.stealTime = stealTime;
+    desc.failDamage = failDamage;
     desc.field_108 = field_128;
     desc.field_10C = field_12C;
     desc.field_110 = field_130;

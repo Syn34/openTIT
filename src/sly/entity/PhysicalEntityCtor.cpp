@@ -46,7 +46,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
         const char* name = object ? object->GetName() : "<unknown>";
         body = PhysicalEntityCreateBody(physDef->templateBody, name);
         RigidBodySetTransform(body, transform);
-        RigidBodySetLinearVelocity(body, desc.settings.field_00);
+        RigidBodySetLinearVelocity(body, desc.settings.velocity);
         RigidBodySetAngularVelocity(body, desc.settings.rotation);
         if (physDef->field_E0 >= 0.0f)
             RigidBodySetHalf19A(body, physDef->field_E0);
@@ -61,7 +61,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
         if (physDef->field_108 > 0.0f) {
             triggerBody = PhysicalEntityCreateTriggerBody(physDef->templateBody, physDef->field_108, name);
             RigidBodySetTransform(triggerBody, transform);
-            RigidBodySetLinearVelocity(triggerBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(triggerBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(triggerBody, desc.settings.rotation);
             RigidBodySetProperty(triggerBody, kProp_A734004D, kProp_A734004D_Value);
             RigidBodySetProperty(triggerBody, kProp_Owner, reinterpret_cast<uintptr_t>(this));

@@ -134,10 +134,10 @@ bool EntityProjectileMine::Update(float dt)
     }
 
     case 2: {
-        // Along the spline (definition field_198 long); at the ends the mine
+        // Along the spline (splineSpeed seconds for the whole way); at the ends the mine
         // turns back (definition field_19C) or starts over.
         age = 0.0f;
-        const float length = mineDef->field_198;
+        const float length = mineDef->splineSpeed;
         float travelled = splineDistance + (forward ? dt : -dt);
         if (travelled >= length) {
             travelled -= length;
@@ -205,7 +205,7 @@ void EntityProjectileMine::AcquireTarget()
 {
     constexpr uint32_t kTimeScale_Chase = ape::NameHash("Aggro");  // NOTE: name of the time scale unknown
     const ProjectileMineDef* mineDef = Def();
-    if (!mineDef->field_1B5)
+    if (!mineDef->aggroEnabled)
         return;
     // NOTE: the console repeats this test nine times (a loop over the player
     // slots that always reads the first one).
@@ -216,8 +216,8 @@ void EntityProjectileMine::AcquireTarget()
     const ape::Vec3& own = transform.translation;
     const float dx = p.x - own.x, dy = p.y - own.y, dz = p.z - own.z;
     const bool atPlayer = dx == 0.0f && dy == 0.0f && dz == 0.0f;
-    const float distance = atPlayer ? mineDef->field_1A0 : std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (mineDef->field_1A0 < distance)
+    const float distance = atPlayer ? mineDef->aggroRadius : std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (mineDef->aggroRadius < distance)
         return;
 
     Entity* newTarget = (player->typeBits[0] & 1) ? player : nullptr;

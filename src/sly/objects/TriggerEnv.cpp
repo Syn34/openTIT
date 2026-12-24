@@ -357,9 +357,9 @@ void WindTriggerDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     windType = 0;
     ParseWindType(elem, windType);
     elem->GetFloat(kAttr_WindStrength, &strength, 0.0f);
-    elem->GetFloat(kAttr_Wind_64, &field_64, 0.0f);
-    elem->GetFloat(kAttr_Wind_68, &field_68, 0.0f);
-    elem->GetFloat(kAttr_Wind_6C, &field_6C, 0.0f);
+    elem->GetFloat(kAttr_Wind_64, &windRampUp, 0.0f);
+    elem->GetFloat(kAttr_Wind_68, &windRampDown, 0.0f);
+    elem->GetFloat(kAttr_Wind_6C, &resistance, 0.0f);
     elem->GetFloat(kAttr_AirDampening, &airDampening, 0.0f);
     elem->GetFloat(kAttr_AirDampeningTime, &airDampeningTime, 0.0f);
     elem->GetBool(kAttr_Wind_78, &field_78, false);
@@ -371,9 +371,9 @@ WindTriggerDef::WindTriggerDef(const WindTriggerDefDesc& desc)
       windGroup(desc.windGroup),
       windType(desc.windType),
       strength(desc.strength),
-      field_C0(desc.field_64),
-      field_C4(desc.field_68),
-      field_C8(desc.field_6C),
+      windRampUp(desc.windRampUp),
+      windRampDown(desc.windRampDown),
+      resistance(desc.resistance),
       airDampening(desc.airDampening),
       airDampeningTime(desc.airDampeningTime),
       field_D4(desc.field_78)
@@ -456,8 +456,8 @@ WindTrigger::WindTrigger(const TriggerInstanceDesc& desc)
         // the description. NOTE: the console reads the definition here all
         // the same; which value is the strength is inferred.
         const auto& wind = static_cast<const WindTriggerInstanceDesc&>(desc);
-        m_wind = WindFieldCreate(transform, wind.field_9C, wind.windType, wind.field_A4, wind.field_A8, wind.field_AC,
-                                 wind.field_B0);
+        m_wind = WindFieldCreate(transform, wind.field_9C, wind.windType, wind.field_A4, wind.rampUp, wind.rampDown,
+                                 wind.resistance);
     }
 }
 

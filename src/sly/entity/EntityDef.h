@@ -89,7 +89,7 @@ struct EntityDefDesc {
     // 0x18..0x1F option flags; flag i becomes bit 31-i of EntityDef::flags.
     bool flags[8] = {};
     uint32_t field_20 = 0;         // 0x20 bit 0 becomes EntityDef::flags bit 23
-    float field_24 = -1.0f;        // 0x24 placement default
+    float cullDist = -1.0f;        // 0x24 placement default
     float field_28 = -1.0f;        // 0x28 placement default
     uint8_t loadScope = 0;         // 0x2C load scope of the file the definition comes from
     // 0x30 type hash under which the property registry files the definition
@@ -197,7 +197,7 @@ public:
     uint32_t typeBits = 0;                          // 0x18 class-specific type bit
     uint32_t registryFlags = 0;                     // 0x1C see EntityDefDesc
     uint32_t flags = 0;                             // 0x20 Flags
-    float field_24 = -1.0f;                         // 0x24 placement default (EntityPlacement::field_7C)
+    float cullDist = -1.0f;                         // 0x24 placement default (EntityPlacement::cullDist)
     float field_28 = -1.0f;                         // 0x28 placement default (EntityPlacement::field_80)
     uint32_t geomNameHash = 0;                      // 0x2C
     uint32_t templateNameHash = 0;                  // 0x30
@@ -272,7 +272,7 @@ struct EntityInstanceDesc {
     ape::Matrix34 transform{};          // 0x30
     ape::Vec3 scale{1.0f, 1.0f, 1.0f, 0.0f};   // 0x70 placement field_60
     void* spawner = nullptr;            // 0x80 the placement's spawner (entity +0xDC)
-    float field_84 = 1.0f;              // 0x84 (entity +0xD0 squared)
+    float cullDist = 1.0f;              // 0x84 (entity +0xD0 squared)
     float field_88 = 1.0f;              // 0x88
     uint32_t renderId = 0;              // 0x8C placement field_88 (kept when that is 0); 0 or -1: a fresh one
 };
@@ -294,7 +294,7 @@ public:
     // The full base constructor (inlined into every placement constructor).
     // NOTE: the meanings of the two bits are unknown; most placements pass
     // true and false. `field74` is the spawner.
-    // Without a definition field_7C/80 take `default7C`/`default80`;
+    // Without a definition cullDist/field_80 take `default7C`/`default80`;
     // `playerSlot` goes to bits 21-28 of bits84.
     EntityPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                     const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
@@ -331,7 +331,7 @@ public:
     ape::world::ApeObj* sourceObject = nullptr;   // 0x70 placed object the entity is built from, or null
     void* spawner = nullptr;           // 0x74 the Spawner this spawn belongs to (set by it), null for none
     EntityDef* def = nullptr;          // 0x78
-    float field_7C = -1.0f;            // 0x7C (from the def, overridable)
+    float cullDist = -1.0f;            // 0x7C (from the def, overridable)
     float field_80 = -1.0f;            // 0x80
     // 0x84 bit field: bits 31/30 from the constructor, bit 29 the
     // definition's kDefFlag_Desc5, bits 21-28 the player slot (0xFF: none).

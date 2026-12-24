@@ -140,9 +140,9 @@ struct WindTriggerDefDesc : TriggerDefDesc {
     uint32_t windGroup = 0;        // 0x58
     uint32_t windType = 0;         // 0x5C
     float strength = 0.0f;         // 0x60
-    float field_64 = 0.0f;         // 0x64
-    float field_68 = 0.0f;         // 0x68
-    float field_6C = 0.0f;         // 0x6C
+    float windRampUp = 0.0f;       // 0x64
+    float windRampDown = 0.0f;     // 0x68
+    float resistance = 0.0f;       // 0x6C
     float airDampening = 0.0f;     // 0x70
     float airDampeningTime = 0.0f; // 0x74
     bool field_78 = false;         // 0x78
@@ -165,9 +165,9 @@ public:
     uint32_t windGroup = 0;        // 0xB4
     uint32_t windType = 0;         // 0xB8
     float strength = 0.0f;         // 0xBC
-    float field_C0 = 0.0f;         // 0xC0
-    float field_C4 = 0.0f;         // 0xC4
-    float field_C8 = 0.0f;         // 0xC8
+    float windRampUp = 0.0f;       // 0xC0
+    float windRampDown = 0.0f;     // 0xC4
+    float resistance = 0.0f;       // 0xC8
     float airDampening = 0.0f;     // 0xCC
     float airDampeningTime = 0.0f; // 0xD0
     bool field_D4 = false;         // 0xD4
@@ -182,9 +182,9 @@ struct WindTriggerInstanceDesc : TriggerInstanceDesc {
     uint32_t field_9C = 0;       // 0x9C
     uint32_t windType = 0;       // 0xA0
     float field_A4 = 0.0f;       // 0xA4
-    float field_A8 = 0.0f;       // 0xA8
-    float field_AC = 0.0f;       // 0xAC
-    float field_B0 = 0.0f;       // 0xB0
+    float rampUp = 0.0f;         // 0xA8
+    float rampDown = 0.0f;       // 0xAC
+    float resistance = 0.0f;     // 0xB0
 };
 
 class WindTrigger : public TriggerBase {

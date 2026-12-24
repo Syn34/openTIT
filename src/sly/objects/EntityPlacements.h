@@ -50,8 +50,8 @@ struct ScriptedInstanceDesc : EntityInstanceDesc {
     ScriptedInstanceDesc(const char* instanceName, EntityDef* ownerDef);
     ape::ApeTArray<ScriptPropertyOverride> overridesA{16, nullptr, true};   // 0x90
     ape::ApeTArray<ScriptPropertyOverride> overridesB{16, nullptr, true};   // 0xA4
-    float field_B8 = 0.0f;              // 0xB8
-    uint32_t field_BC = 0;              // 0xBC
+    float healthMax = 0.0f;             // 0xB8
+    uint32_t scriptLifetime = 0;        // 0xBC
     uint32_t field_C0 = 0;              // 0xC0
     bool field_C4 = false;              // 0xC4
 };
@@ -110,8 +110,8 @@ public:
 
     ape::ApeTArray<ScriptPropertyOverride> overridesA{16, nullptr, true};   // +0xB4 (child element 0xC3B709C0)
     ape::ApeTArray<ScriptPropertyOverride> overridesB{16, nullptr, true};   // +0xC8 (child element 0xB921AB51)
-    float field_DC = 100.0f;            // +0xDC attribute "HealthMax"
-    uint32_t field_E0 = 0;              // +0xE0 attribute 0xF89FDD94 (hash)
+    float healthMax = 100.0f;           // +0xDC attribute "HealthMax"
+    uint32_t scriptLifetime = 0;        // +0xE0 attribute "ScriptLifetime" (hash)
     uint32_t field_E4 = 0;              // +0xE4 attribute 0x7973EFA5 (hash)
     bool field_E8 = false;              // +0xE8 attribute 0x2243757F
 };
@@ -131,9 +131,9 @@ public:
 // Physical entity: two vectors and two words (also the rigid-body classes'
 // common block).
 struct PhysicalSettings {
-    ape::Vec3 field_00{};               // placement +0xF0, description +0xD0 (attribute 0xADDC2CDD)
+    ape::Vec3 velocity{};               // placement +0xF0, description +0xD0 (attribute "Velocity")
     ape::Vec3 rotation{};               // +0x100 / +0xE0 radians (attribute "AngVelocity", in degrees)
-    float field_20 = 0.0f;              // +0x110 / +0xF0
+    float gravityScalar = 0.0f;         // +0x110 / +0xF0
 };
 
 class PhysicalEntityPlacement : public ScriptedEntityPlacement {
@@ -144,7 +144,7 @@ public:
     // The scripted attributes, then the two vectors (the second given in
     // degrees) (0x000CBF88).
     void Parse(ape::xml::XmlElement* elem);
-    // +0x110 (settings.field_20) is the spawner's word: SpawnProjectile
+    // +0x110 (settings.gravityScalar) is the spawner's word: SpawnProjectile
     // (0x000EDE30) copies the definition's +0x148 there.
     PhysicalSettings settings;          // +0xF0
     // +0x114 set by whoever launches the entity (SpawnProjectile stores the
@@ -204,16 +204,16 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x00177FB4
     PhysicalSettings settings;          // +0xF0
     entity::Entity* user = nullptr;            // +0x114
-    float field_118 = -1.0f;            // +0x118 attribute 0x0023FEF4
-    float field_11C = 3.4028235e38f;    // +0x11C attribute 0xCEDD379A
+    float mass = -1.0f;                 // +0x118 attribute "Mass"
+    float gravityScalar = 3.4028235e38f;  // +0x11C attribute "GravityScalar"
     uint32_t field_120[2] = {};         // +0x120, +0x124
 };
 struct AlterEgoInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
     entity::Entity* user = nullptr;             // 0xF4
-    float field_F8 = -1.0f;             // 0xF8
-    float field_FC = 3.4028235e38f;     // 0xFC
+    float mass = -1.0f;                 // 0xF8
+    float gravityScalar = 3.4028235e38f;  // 0xFC
     uint32_t field_100[2] = {};         // 0x100, 0x104
 };
 
@@ -225,16 +225,16 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x0017F318
     // The physical attributes and the target's own (0x0017EF48).
     void Parse(ape::xml::XmlElement* elem);
-    PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (field_20: attribute 0xCEDD379A)
-    float field_114 = 0.0f;             // +0x114 attribute 0x04B70827
+    PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (gravityScalar: attribute "GravityScalar")
+    float speed = 0.0f;                 // +0x114 attribute "Speed"
     float field_118 = 0.5f;             // +0x118 attribute 0x001FE6E0
-    float field_11C = 0.5f;             // +0x11C attribute "StopDamp"
-    float field_120 = 0.0f;             // +0x120 attribute 0x7D4D7117
-    float field_124 = 0.0f;             // +0x124 attribute "RotStrength"
-    uint32_t field_128 = 0;             // +0x128 attribute 0x6C3F4814 (hash)
-    float field_12C = 0.0f;             // +0x12C attribute "ReticleDistance"
+    float stopDamp = 0.5f;              // +0x11C attribute "StopDamp"
+    float rotDamp = 0.0f;               // +0x120 attribute "RotDamp"
+    float rotStrength = 0.0f;           // +0x124 attribute "RotStrength"
+    uint32_t reticle = 0;               // +0x128 attribute "Reticle" (hash)
+    float reticleDistance = 0.0f;       // +0x12C attribute "ReticleDistance"
     bool field_130 = false;             // +0x130 attribute 0x07248538
-    uint32_t field_134 = 0;             // +0x134 attribute "GunObj" (hash)
+    uint32_t gunObj = 0;                // +0x134 attribute "GunObj" (hash)
     uint32_t field_138 = 0;             // +0x138 attribute 0xD49CCAAE (hash)
     bool field_13C = false;             // +0x13C attribute 0xB8A0F299
     uint32_t field_140 = 0;             // +0x140
@@ -254,15 +254,15 @@ struct SystemCrackerShipInstanceDesc : ScriptedInstanceDesc {
                             bool startVisible, bool bit12, bool notListed, void* field80, uint8_t player);
     entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
-    float field_F4 = 0.0f;              // 0xF4
+    float speed = 0.0f;                 // 0xF4
     float field_F8 = 0.0f;              // 0xF8
-    float field_FC = 0.0f;              // 0xFC
-    float field_100 = 0.0f;             // 0x100
-    float field_104 = 0.0f;             // 0x104
-    uint32_t field_108 = 0;             // 0x108
-    float field_10C = 0.0f;             // 0x10C
+    float stopDamp = 0.0f;              // 0xFC
+    float rotDamp = 0.0f;               // 0x100
+    float rotStrength = 0.0f;           // 0x104
+    uint32_t reticle = 0;               // 0x108
+    float reticleDistance = 0.0f;       // 0x10C
     bool field_110 = false;             // 0x110
-    uint32_t field_114 = 0;             // 0x114
+    uint32_t gunObj = 0;                // 0x114
     uint32_t field_118 = 0;             // 0x118
     bool field_11C = false;             // 0x11C
     uint32_t field_120 = 0;             // 0x120
@@ -275,15 +275,15 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x00191024
     // The physical attributes and the target's own (0x00190C28).
     void Parse(ape::xml::XmlElement* elem);
-    PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (field_20: attribute 0xCEDD379A)
-    float field_114 = 10.0f;            // +0x114 attribute 0x04B70827
-    float field_118 = 1.0f;             // +0x118 attribute 0x9FC855CA
-    float field_11C = 40.0f;            // +0x11C attribute "ShootRadius"
+    PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (gravityScalar: attribute "GravityScalar")
+    float speed = 10.0f;                // +0x114 attribute "Speed"
+    float turnSpeed = 1.0f;             // +0x118 attribute "turnSpeed"
+    float shootRadius = 40.0f;          // +0x11C attribute "ShootRadius"
     bool field_120 = false;             // +0x120 attribute 0x7883C439
-    uint32_t field_124 = 0;             // +0x124 attribute 0x4578545F (hash)
+    uint32_t gunObject = 0;             // +0x124 attribute "gunObject" (hash)
     uint32_t field_128 = 0;             // +0x128 attribute 0x00241C53 (hash)
     float field_12C = 0.0f;             // +0x12C attribute 0x5161B474
-    float field_130 = 1.0f;             // +0x130 attribute 0x8FA16092
+    float radius = 1.0f;                // +0x130 attribute "Radius"
     float field_134 = 0.0f;             // +0x134 attribute 0x7ECB8527
     float field_138 = 0.0f;             // +0x138 attribute 0xDBAF7E49
     float field_13C = 0.0f;             // +0x13C attribute 0x00DE534E
@@ -295,14 +295,14 @@ struct SystemCrackerDroneInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
-    float field_F4 = 0.0f;              // 0xF4
-    float field_F8 = 0.0f;              // 0xF8
-    float field_FC = 0.0f;              // 0xFC
+    float speed = 0.0f;                 // 0xF4
+    float turnSpeed = 0.0f;             // 0xF8
+    float shootRadius = 0.0f;           // 0xFC
     bool field_100 = false;             // 0x100
-    uint32_t field_104 = 0;             // 0x104
+    uint32_t gunObject = 0;             // 0x104
     uint32_t field_108 = 0;             // 0x108
     float field_10C = 0.0f;             // 0x10C
-    float field_110 = 0.0f;             // 0x110
+    float radius = 0.0f;                // 0x110
     float field_114 = 0.0f;             // 0x114
     float field_118 = 0.0f;             // 0x118
     float field_11C = 0.0f;             // 0x11C
@@ -321,8 +321,8 @@ struct SystemCrackerDroneInstanceDesc : ScriptedInstanceDesc {
 struct ItemInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
-    float field_F4 = 0.0f;              // 0xF4
-    float field_F8 = 0.0f;              // 0xF8
+    float mass = 0.0f;                  // 0xF4
+    float gravityScalar = 0.0f;         // 0xF8
     bool field_FC = false;              // 0xFC
 };
 
@@ -335,8 +335,8 @@ public:
     // two limits; placement bit 30 decides description flag 12 again.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
     PhysicalSettings settings;          // +0xF0
-    float field_114 = -1.0f;            // +0x114 attribute 0x0023FEF4
-    float field_118 = 3.4028235e38f;    // +0x118 attribute 0xCEDD379A
+    float mass = -1.0f;                 // +0x114 attribute "Mass"
+    float gravityScalar = 3.4028235e38f;  // +0x118 attribute "GravityScalar"
     bool field_11C = false;             // +0x11C
 };
 // Vtable 0x00B18F48: the Item placement with one more flag.
@@ -364,7 +364,7 @@ class BentleyRemotePlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
     // The run-time placement of a spawned remote: the scripted placement
-    // (default field_DC 100), the physical settings, its user and the three
+    // (default healthMax 100), the physical settings, its user and the three
     // flags; flag 0x1000 marks the class (0x00761590).
     BentleyRemotePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
@@ -429,12 +429,12 @@ public:
     // 0xF9217A56, 0x7BA17740, 0xA9262FCF, "TimeRampdown".
     float slotTimes[7] = {-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, -3.4028235e38f, -3.4028235e38f,
                           -3.4028235e38f, -3.4028235e38f};   // +0xF0..+0x108
-    float field_10C = 0.0f;             // +0x10C attribute 0x7B2F95A0
+    float timeOffset = 0.0f;            // +0x10C attribute "TimeOffset"
 };
 struct GadgetActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float slotTimes[7] = {};            // 0xD0..0xE8
-    float field_EC = 0.0f;              // 0xEC
+    float timeOffset = 0.0f;            // 0xEC
 };
 
 class RollerActorPlacement : public ActorPlacement {   // 0x00B15C08
@@ -472,16 +472,16 @@ public:
     using ActorPlacement::ActorPlacement;
     ~SpringboardActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001BDFE8
-    float field_F0[3] = {};             // +0xF0..+0xF8 attribute "LaunchRot"
-    float field_100 = 0.0f;             // +0x100 attribute 0x7DDB32EA
-    float field_104 = -1.0f;            // +0x104 attribute "BallisticHeight" (not handed on)
+    float launchRot[3] = {};            // +0xF0..+0xF8 attribute "LaunchRot"
+    float launchVel = 0.0f;             // +0x100 attribute "LaunchVel"
+    float ballisticHeight = -1.0f;      // +0x104 attribute "BallisticHeight" (not handed on)
     // Attributes "IsBallistic", 0xE019565D, "NoInterrupt".
     bool field_108[3] = {};             // +0x108..+0x10A
 };
 struct SpringboardActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[3] = {};             // 0xD0..0xD8
-    float field_E0 = -1.0f;             // 0xE0 negative: the definition's value
+    float launchVel = -1.0f;            // 0xE0 negative: the definition's value
     float field_E4 = -1.0f;             // 0xE4
     bool field_E8[3] = {};              // 0xE8..0xEA
 };
@@ -526,24 +526,24 @@ public:
     using GadgetActorPlacement::GadgetActorPlacement;
     ~PressDeactivateActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C3308
-    float field_110 = 0.0f;             // +0x110 attribute "ActivationTime"
+    float activationTime = 0.0f;        // +0x110 attribute "ActivationTime"
 };
 struct PressDeactivateActorInstanceDesc : GadgetActorInstanceDesc {
     using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
-    float field_F0 = 0.0f;              // 0xF0
+    float activationTime = 0.0f;        // 0xF0
 };
 
 // One of the six tracked triggers of DamageVolumeActor (0x50 bytes; child
 // elements 0xEB9EE198).
 struct DamageVolumeActorRecord {
     uint32_t name = 0;                  // +0x00 attribute 0x75849CFE
-    ape::Vec3 field_10{};               // +0x10 attribute 0x2B7B3EB4
-    ape::Vec3 field_20{};               // +0x20 attribute 0x313AB0C1
+    ape::Vec3 halfSize{};               // +0x10 attribute "halfSize"
+    ape::Vec3 offsetPos{};              // +0x20 attribute "OffsetPos"
     // +0x30 orientation (attribute 0x313AB844, Euler angles in degrees).
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
-    uint32_t field_40 = 0;              // +0x40 attribute 0x632DA119
-    bool field_44 = true;               // +0x44 attribute 0x8141EC8A
-    bool field_45 = false;              // +0x45 attribute 0xF8E455AC
+    uint32_t reactType = 0;             // +0x40 attribute "ReactType"
+    bool isAabb = true;                 // +0x44 attribute "isAabb"
+    bool isKeyframed = false;           // +0x45 attribute "IsKeyframed"
 };
 struct DamageVolumeActorRecords {
     DamageVolumeActorRecord records[6];
@@ -555,10 +555,10 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C6FB0
     // The sound actor attributes and the tracked triggers (0x001C6838).
     void Parse(ape::xml::XmlElement* elem);
-    uint32_t field_110 = 0;             // +0x110 attribute "ActivationSpln" (hash)
-    uint32_t field_114 = 0;             // +0x114 attribute 0x53FFAFC2 (hash)
-    float field_118 = -1.0f;            // +0x118 attribute "DetectRadius"
-    float field_11C = -1.0f;            // +0x11C attribute "ActivationRadius"
+    uint32_t activationSpln = 0;        // +0x110 attribute "ActivationSpln" (hash)
+    uint32_t activationTrigger = 0;     // +0x114 attribute "ActivationTrigger" (hash)
+    float detectRadius = -1.0f;         // +0x118 attribute "DetectRadius"
+    float activationRadius = -1.0f;     // +0x11C attribute "ActivationRadius"
     DamageVolumeActorRecords records{};  // +0x120
     // +0x300 bits 30/31 are handed on: 31 set when records were given, 30
     // attribute 0xA8DB95B1.
@@ -566,10 +566,10 @@ public:
 };
 struct DamageVolumeActorInstanceDesc : GadgetActorInstanceDesc {
     using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
-    uint32_t field_F0 = 0;              // 0xF0
-    uint32_t field_F4 = 0;              // 0xF4
-    float field_F8 = -1.0f;             // 0xF8
-    float field_FC = -1.0f;             // 0xFC
+    uint32_t activationSpln = 0;        // 0xF0
+    uint32_t activationTrigger = 0;     // 0xF4
+    float detectRadius = -1.0f;         // 0xF8
+    float activationRadius = -1.0f;     // 0xFC
     DamageVolumeActorRecords records{};  // 0x100
     uint32_t flags_2E0 = 0;             // 0x2E0
 };
@@ -581,7 +581,7 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001CBD04
     // The sound actor attributes and the turret's own (0x001CB740).
     void Parse(ape::xml::XmlElement* elem);
-    uint32_t field_110 = 0;             // +0x110 attribute 0x53FFAFC2 (hash)
+    uint32_t activationTrigger = 0;     // +0x110 attribute "ActivationTrigger" (hash)
     // +0x114..+0x12C attributes 0x09198A77, "AttackDelay", 0x0B109E97,
     // 0x0B10795B, 0x0B13D227 (those three not negative), "DetectRadius", 0xDBA26CDA.
     float field_114[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};
@@ -590,7 +590,7 @@ public:
 };
 struct TurretActorInstanceDesc : GadgetActorInstanceDesc {
     using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
-    uint32_t field_F0 = 0;              // 0xF0
+    uint32_t activationTrigger = 0;     // 0xF0
     float field_F4[7] = {};             // 0xF4..0x10C
     int32_t field_110 = -1;             // 0x110
     bool field_114[2] = {};             // 0x114, 0x115
@@ -601,13 +601,13 @@ public:
     using GadgetActorPlacement::GadgetActorPlacement;
     ~RadiusActivateActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001D4620
-    uint32_t field_110 = 0;             // +0x110 attribute 0x53FFAFC2 (hash)
-    float field_114 = 0.0f;             // +0x114 attribute "DetectRadius"
+    uint32_t activationTrigger = 0;     // +0x110 attribute "ActivationTrigger" (hash)
+    float detectRadius = 0.0f;          // +0x114 attribute "DetectRadius"
 };
 struct RadiusActivateActorInstanceDesc : GadgetActorInstanceDesc {
     using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
-    uint32_t field_F0 = 0;              // 0xF0
-    float field_F4 = 0.0f;              // 0xF4
+    uint32_t activationTrigger = 0;     // 0xF0
+    float detectRadius = 0.0f;          // 0xF4
 };
 
 // Input mover: two vectors, four values and the control block.
@@ -622,7 +622,7 @@ public:
     // definition the third mode keeps its flag bits unless the file names
     // them (0x001D7470).
     void Parse(ape::xml::XmlElement* elem);
-    ape::Vec3 field_F0{};               // +0xF0
+    ape::Vec3 camOffset{};              // +0xF0
     ape::Vec3 field_100{};              // +0x100
     float field_110[4] = {};            // +0x110..+0x11C (InputMoverActorDef +0x190..+0x19C)
     InputMoverActorBlock block{};           // +0x120
@@ -677,8 +677,8 @@ public:
     // +0x100..+0x120 attributes 0x161851F3, 0xEFE3F2BE, 0x80F96352, 0x93116591,
     // 0x3F7939FE, 0x04623C7C, 0xDEC8B85D, "EmbedArrow", 0x6350BDB4 (hashes).
     uint32_t names[9] = {};
-    float field_124 = 0.0f;             // +0x124 attribute "ProjectileSpeed"
-    float field_128 = 0.0f;             // +0x128 attribute 0xBE5301F3
+    float projectileSpeed = 0.0f;       // +0x124 attribute "ProjectileSpeed"
+    float chargeSpeed = 0.0f;           // +0x128 attribute "ChargeSpeed"
     float field_12C = 0.0f;             // +0x12C attribute 0x48CDF4C0
     float field_130 = 0.0f;             // +0x130 attribute 0x81B5B597
     // +0x134..+0x13B attributes 0x6C2C79EC, "RopeEnabled", 0xF9C0C1B5,
@@ -690,8 +690,8 @@ struct TargetRangeActorInstanceDesc : ActorInstanceDesc {
     float field_D0[2] = {};             // 0xD0
     float field_D8[2] = {};             // 0xD8
     uint32_t names[9] = {};             // 0xE0..0x100
-    float field_104 = 0.0f;             // 0x104
-    float field_108 = 0.0f;             // 0x108
+    float projectileSpeed = 0.0f;       // 0x104
+    float chargeSpeed = 0.0f;           // 0x108
     float field_10C = 0.0f;             // 0x10C
     float field_110 = 0.0f;             // 0x110
     bool field_114[8] = {};             // 0x114..0x11B
@@ -711,8 +711,8 @@ struct TimedStealPropInstanceDesc : ActorInstanceDesc {
     uint32_t field_D0 = 0;              // 0xD0
     ape::Vec3 field_E0{};               // 0xE0
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // 0xF0
-    float field_100 = 0.0f;             // 0x100
-    float field_104 = 0.0f;             // 0x104
+    float stealTime = 0.0f;             // 0x100
+    float failDamage = 0.0f;            // 0x104
     float field_108 = 0.0f;             // 0x108
     uint32_t field_10C = 0;             // 0x10C
     bool field_110 = false;             // 0x110
@@ -731,8 +731,8 @@ public:
     ape::Vec3 field_100{};              // +0x100 attribute 0xEF4DDD13
     // +0x110 orientation (attribute 0xC7400937, Euler angles in degrees).
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
-    float field_120 = 0.0f;             // +0x120 attribute "StealTime"
-    float field_124 = 0.0f;             // +0x124 attribute "FailDamage"
+    float stealTime = 0.0f;             // +0x120 attribute "StealTime"
+    float failDamage = 0.0f;            // +0x124 attribute "FailDamage"
     float field_128 = 0.0f;             // +0x128 attribute 0x6AA47C5A
     uint32_t field_12C = 0;             // +0x12C attribute 0x6AA4B8C7 (hash)
     bool field_130 = false;             // +0x130 attribute 0xEA3BBF97
@@ -757,12 +757,12 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
 
     ape::ApeTArray<Entry> field_EC{4, nullptr, true};   // +0xEC copied from the definition (+0xC0)
-    float field_100 = 0.0f;            // +0x100 from the definition (+0xE8); attribute 0xE6DF8EF6
+    float moveSpeed = 0.0f;            // +0x100 from the definition (+0xE8); attribute "MoveSpeed"
 };
 struct PushBlockInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     ape::ApeTArray<PushBlockPlacement::Entry> field_C8;   // 0xC8
-    float field_DC = 0.0f;             // 0xDC
+    float moveSpeed = 0.0f;            // 0xDC
 };
 
 // Placement of the definitions with registry flag 0x40 (vtable 0x00B138E8,
@@ -780,12 +780,12 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
 
     ape::ApeTArray<ScriptPropertyOverride> bindings{16, nullptr, true};   // +0xB4 (child element 0xC3B709C0)
-    uint32_t field_C8 = 0;             // +0xC8 attribute 0xF89FDD94 (hash)
+    uint32_t scriptLifetime = 0;       // +0xC8 attribute "ScriptLifetime" (hash)
 };
 struct EntitySimpleInstanceDesc : EntityInstanceDesc {
     using EntityInstanceDesc::EntityInstanceDesc;
     ape::ApeTArray<ScriptPropertyOverride> bindings;   // 0x90
-    uint32_t field_A4 = 0;             // 0xA4
+    uint32_t scriptLifetime = 0;       // 0xA4
 };
 
 // Placements built straight on the base placement. NOTE: the meanings of

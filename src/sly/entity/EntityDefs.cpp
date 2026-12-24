@@ -88,7 +88,7 @@ void InheritDefDesc(const EntityDefDesc& from, EntityDefDesc& to)
     for (int i = 0; i < 8; ++i)
         to.flags[i] = from.flags[i];
     to.field_20 = from.field_20;
-    to.field_24 = from.field_24;
+    to.cullDist = from.cullDist;
     to.field_28 = from.field_28;
     to.loadScope = from.loadScope;
     to.propertyType = from.propertyType;
@@ -103,7 +103,7 @@ void InheritDefDesc(const EntityDefDesc& from, EntityDefDesc& to)
 // @func 0x000C2B90 EntityDef::EntityDef (copy 2)
 EntityDef::EntityDef(const EntityDefDesc& desc)
     : classBits(desc.classBits), typeBits(desc.typeBits), registryFlags(desc.registryFlags),
-      field_24(desc.field_24), field_28(desc.field_28), field_78(desc.field_34),
+      cullDist(desc.cullDist), field_28(desc.field_28), field_78(desc.field_34),
       havokSkeleton(desc.havokSkeleton), field_84(desc.field_3C)
 {
     for (int i = 0; i < 8; ++i)

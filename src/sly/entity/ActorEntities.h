@@ -36,8 +36,8 @@ class GameCamera;
 // rest are not in the executable.
 struct ActorPartFields {
     ape::Vec3 offset{};             // +0x00 attribute 0x63662D61
-    ape::Vec3 field_10{};           // +0x10 attribute 0x1B89D5F3
-    uint32_t field_24 = 0;          // +0x24 hash 0x75849CFE
+    ape::Vec3 colOffset{};          // +0x10 attribute "ColOffset"
+    uint32_t partName = 0;          // +0x24 attribute "PartName"
     ape::Vec3 field_30{};           // +0x30 hinge pivot in the part body's frame (partFlags bit 28)
     // Hinge settings (partFlags bit 28): [0] motor frequency, [1] damping
     // ratio, [2] swing angle (deg; limit = 1.25x when [4] < 0), [3] push
@@ -541,7 +541,7 @@ public:
     bool OnMessage(const Message& message) override;
     // Update of the use states (0x001F69B0). State 1: on its first frame
     // the user turns to face the prop and plays 0xBDBF4061; once the clip
-    // passes field_1F8 the attached entity is let go of when the script
+    // passes stealTime the attached entity is let go of when the script
     // allows it (state 3), else a timed prop knocks the user away (state 2);
     // a finished clip ends the use (state 0). State 2 waits field_200
     // seconds. False when the state changed.
@@ -551,7 +551,7 @@ public:
                                 {0.0f, 0.0f, 0.0f, 1.0f}};   // 0x1B0 (identity)
     Entity* attached = nullptr;               // 0x1F0
     uint32_t field_1F4 = 0;                   // 0x1F4
-    float field_1F8 = 0.0f;                   // 0x1F8 placement value
+    float stealTime = 0.0f;                   // 0x1F8 placement value
     float useTime = 0.0f;                     // 0x1FC NOTE: name guessed
     float field_200 = 0.0f;                   // 0x200 placement value
     uint32_t field_204 = 0;                   // 0x204 placement value (hash)
@@ -863,13 +863,13 @@ public:
     // A player character rails along one of the light splines or stands on
     // (or rides) one of the light bodies: lights up and hands the player's
     // object to the script. Unlights through slot 1 once nobody touches it,
-    // unless it was held for longer than field_258.
+    // unless it was held for longer than activationTime.
     void UpdateTouch(float dt);
 
     ape::ApeTArray<ape::world::ApeObj*> lightObjects{4, nullptr, true};   // 0x22C
     ape::ApeTArray<void*> lightBodies{4, nullptr, true};   // 0x240 Havok rigid bodies
     float touchTime = 0.0f;                   // 0x254 time touched since lit
-    float field_258 = 0.0f;                   // 0x258 placement value (attribute "ActivationTime")
+    float activationTime = 0.0f;              // 0x258 placement value (attribute "ActivationTime")
     // Bit 7 lit, bit 6 the definition names light objects, bit 5 held.
     uint8_t lightFlags = 0;                   // 0x25C
 };
@@ -883,7 +883,7 @@ public:
     ~PressDeactivateActorDef() override;
     ape::ApeTArray<uint32_t> lightNames; // 0x190 names of the light objects
     ape::ApeTArray<int32_t> bodyParts; // 0x1A4 part index of each light body
-    float field_1B8 = -1.0f;           // 0x1B8 placement default (attribute "ActivationTime")
+    float activationTime = -1.0f;      // 0x1B8 placement default (attribute "ActivationTime")
     bool restartWhenWaiting = false;   // 0x1BC attribute "RampUpDeactivate"
     bool unlightOnSlot3 = true;        // 0x1BD attribute 0xB10A3CDE
     bool unlightOnSlot4 = false;       // 0x1BE attribute 0x89D243B8
@@ -965,7 +965,7 @@ public:
     bool PostUpdate(float dt) override;
 
     void* partBody = nullptr;      // 0x22C body of PressSwitchActorDef::field_190's part, or null
-    void* targetSpline = nullptr;  // 0x230 spline named by PressSwitchActorDef::field_194
+    void* targetSpline = nullptr;  // 0x230 spline named by PressSwitchActorDef::activationSpln
     int32_t field_234 = -1;        // 0x234
     float field_238 = 0.0f;        // 0x238 placement value (attribute 0x08C08CA8)
     float lockTimer = 0.0f;        // 0x23C counts down the player's held flag (field_238)
@@ -1038,13 +1038,13 @@ class DamageVolumeActorDef : public GadgetActorDef {
 public:
     // One tracked trigger volume (0x50 bytes; "Trigger" children).
     struct Volume {
-        uint32_t field_00 = 0;                      // +0x00 hash 0x75849CFE
-        ape::Vec3 field_10{};                       // +0x10 attribute 0x2B7B3EB4
-        ape::Vec3 field_20{};                       // +0x20 attribute 0x313AB0C1
+        uint32_t partName = 0;                      // +0x00 attribute "PartName"
+        ape::Vec3 halfSize{};                       // +0x10 attribute "halfSize"
+        ape::Vec3 offsetPos{};                      // +0x20 attribute "OffsetPos"
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f}; // +0x30 from attribute 0x313AB844 (degrees)
-        uint32_t field_40 = 0;                      // +0x40 hash 0x632DA119
-        bool field_44 = true;                       // +0x44 attribute 0x8141EC8A
-        bool field_45 = false;                      // +0x45 attribute 0xF8E455AC
+        uint32_t reactType = 0;                     // +0x40 attribute "ReactType"
+        bool isAabb = true;                         // +0x44 attribute "isAabb"
+        bool isKeyframed = false;                   // +0x45 attribute "IsKeyframed"
     };
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then its own (0x001C463C).
@@ -1052,14 +1052,14 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C6528)
     ~DamageVolumeActorDef() override;
     ape::Vec3 angles{};            // 0x190 attribute 0x3C6AE50B (degrees in the file)
-    float field_1A0 = 0.0f;        // 0x1A0 attribute 0x7D873487 (not negative)
+    float damageAmount = 0.0f;     // 0x1A0 attribute "DamageAmount" (not negative)
     float triggerDelay = -1.0f;    // 0x1A4 time in state 4 before the triggers report (0x7BC2B446)
-    float field_1A8 = 0.0f;        // 0x1A8 attribute 0x1B75F0DA (not negative)
+    float knockbackImpulse = 0.0f;  // 0x1A8 attribute "KnockbackImpulse" (not negative)
     // Placement defaults (DamageVolumeActorPlacement +0x110..+0x11C).
-    uint32_t field_1AC = 0;        // 0x1AC hash "ActivationSpln"
-    uint32_t field_1B0 = 0;        // 0x1B0 hash 0x53FFAFC2
-    float field_1B4 = -1.0f;       // 0x1B4 attribute "DetectRadius"
-    float field_1B8 = -1.0f;       // 0x1B8 attribute "ActivationRadius"
+    uint32_t activationSpln = 0;   // 0x1AC hash "ActivationSpln"
+    uint32_t activationTrigger = 0;  // 0x1B0 attribute "ActivationTrigger"
+    float detectRadius = -1.0f;    // 0x1B4 attribute "DetectRadius"
+    float activationRadius = -1.0f;  // 0x1B8 attribute "ActivationRadius"
     // 0x1BC bits 30-22 from nine attributes (bit 28: close even when
     // occupied; bit 27: keep the default volumes; bit 22: placement
     // default); bits 16-21: 5 or 3 from the attributes "AllowItems" /
@@ -1266,7 +1266,7 @@ public:
     int32_t aimBoneIndex = -1;                // 0x2E8 bone of TurretActorDef::aimPartName
     ape::world::ApeObj* aimBoneObject = nullptr;   // 0x2EC the object of that name when no bone
     Entity* linked = nullptr;                 // 0x2F0 released on kill
-    uint32_t field_2F4 = 0;                   // 0x2F4 placement hash (attribute 0x53FFAFC2)
+    uint32_t activationTrigger = 0;           // 0x2F4 placement hash (attribute "ActivationTrigger")
     float field_2F8 = 0.0f;                   // 0x2F8 placement value
     float field_2FC = 0.0f;                   // 0x2FC copied into the cool-down by slot 4
     float rangeSq = 0.0f;                     // 0x300 square of a placement distance

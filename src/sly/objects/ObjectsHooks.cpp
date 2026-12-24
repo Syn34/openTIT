@@ -473,9 +473,9 @@ WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def
     desc.kind = wind->windType;
     desc.frame = transform;
     desc.strength = wind->strength;
-    desc.rampUp = wind->field_C0;
-    desc.rampDown = wind->field_C4;
-    desc.field_5C = wind->field_C8;
+    desc.rampUp = wind->windRampUp;
+    desc.rampDown = wind->windRampDown;
+    desc.resistance = wind->resistance;
     desc.airDampeningTime = wind->airDampeningTime;
     desc.airDampeningPercent = wind->airDampening;
     desc.field_68 = wind->airDampening != 0.0f || wind->airDampeningTime != 0.0f;
@@ -491,7 +491,7 @@ WindSystem* WindFieldCreate(const ape::Matrix34& transform, uint32_t group, uint
     desc.strength = strength;
     desc.rampUp = rampUp;
     desc.rampDown = rampDown;
-    desc.field_5C = field5C;
+    desc.resistance = field5C;
     return new WindSystem(desc);
 }
 namespace {
@@ -591,7 +591,7 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity)
         }
     }
 
-    auto* wind = new WindInstance(entity, field, WindFieldDef(field), field->field_6C, 0.0f, field->airDampeningTime,
+    auto* wind = new WindInstance(entity, field, WindFieldDef(field), field->resistance, 0.0f, field->airDampeningTime,
                                   field->airDampeningPercent, field->field_78);
     wind->AttachBody(body);   // activates the body's world action (hkpWorld::addAction)
     field->active.push_back(wind);
@@ -645,7 +645,7 @@ WindSystem* WindFieldCreate(const WindFieldParams& params)
     desc.strength = params.strength;
     desc.rampUp = params.rampUp;
     desc.rampDown = params.rampDown;
-    desc.field_5C = params.field_5C;
+    desc.resistance = params.field_5C;
     desc.airDampeningTime = params.airDampeningTime;
     desc.airDampeningPercent = params.airDampeningPercent;
     desc.field_68 = params.field_68;

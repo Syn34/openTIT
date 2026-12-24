@@ -87,7 +87,7 @@ public:
     explicit SpringboardActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
     ~SpringboardActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
-    float field_130 = 0.0f;             // 0x130 attribute 0x7DDB32EA
+    float launchVel = 0.0f;             // 0x130 attribute "LaunchVel"
     ape::Vec3 field_140{};              // 0x140 attribute "LaunchRot"
 };
 // Button bits of a button name hash (0x001D6164); 0x40 for unknown names.
@@ -125,14 +125,14 @@ public:
     ~TargetRangeActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130 = 0;             // 0x130 index of the "type" value
-    uint32_t field_134 = 0;             // 0x134 hash 0x161851F3
-    ape::Vec3 field_140{};              // 0x140 attribute 0xB8B33A30
+    uint32_t projDefName = 0;           // 0x134 attribute "ProjDefName"
+    ape::Vec3 projOffset{};             // 0x140 attribute "ProjOffset"
     uint32_t field_150 = 0;             // 0x150 hash 0xEFE3F2BE
     uint32_t field_154 = 0;             // 0x154 hash 0x80F96352
-    ape::Vec3 field_160{};              // 0x160 attribute "RopeOffset"
+    ape::Vec3 ropeOffset{};             // 0x160 attribute "RopeOffset"
     ape::Vec3 field_170{};              // 0x170 attribute 0xE7590BDA
-    ape::Vec3 field_180{};              // 0x180 attribute "AttachOffsetPos"
-    ape::Vec3 field_190{};              // 0x190 attribute "AttachOffsetRot" (angles; degrees in the file)
+    ape::Vec3 attachOffsetPos{};        // 0x180 attribute "AttachOffsetPos"
+    ape::Vec3 attachOffsetRot{};        // 0x190 attribute "AttachOffsetRot" (angles; degrees in the file)
     uint32_t field_1A0 = 0;             // 0x1A0 hash 0x6350BDB4
     uint32_t field_1A4 = 0;             // 0x1A4 hash 0x04623C7C
     float field_1A8 = 0.0f;             // 0x1A8 attribute 0x81B5B597
@@ -171,7 +171,7 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C0A10)
     ~PressSwitchActorDef() override;
     int32_t field_190 = -1;             // 0x190 zero-based index (attribute 0xCBC57F7D, one-based)
-    uint32_t field_194 = 0;             // 0x194 hash "ActivationSpln"
+    uint32_t activationSpln = 0;        // 0x194 hash "ActivationSpln"
     float field_198 = 0.0f;             // 0x198 attribute 0x08C08CA8
     // 0x19C bits 31 (0xD28465E5) and 30 (0xD02B978A): placement defaults.
     uint32_t flags_19C = 0x40000000u;
@@ -182,17 +182,17 @@ public:
     // One trigger volume (0x60 bytes). NOTE: field meanings unknown; the
     // attribute hashes are given.
     struct Volume {
-        uint32_t field_00 = 0;                      // +0x00 hash 0x75849CFE
-        ape::Vec3 field_10{};                       // +0x10 attribute 0x2B7B3EB4
-        ape::Vec3 field_20{};                       // +0x20 attribute 0x313AB0C1
+        uint32_t partName = 0;                      // +0x00 attribute "PartName"
+        ape::Vec3 halfSize{};                       // +0x10 attribute "halfSize"
+        ape::Vec3 offsetPos{};                      // +0x20 attribute "OffsetPos"
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f}; // +0x30 from attribute 0x313AB844 (degrees)
-        bool field_40 = true;                       // +0x40 attribute 0x8141EC8A
-        bool field_41 = false;                      // +0x41 attribute 0xF8E455AC
+        bool isAabb = true;                         // +0x40 attribute "isAabb"
+        bool isKeyframed = false;                   // +0x41 attribute "IsKeyframed"
         uint32_t field_44 = 0;                      // +0x44 NOTE: the parser reads "WindType" and drops it
-        float field_48 = 0.0f;                      // +0x48 attribute 0x8FA5922D
-        float field_4C = 0.0f;                      // +0x4C attribute 0x3C8207B4
+        float rampUp = 0.0f;                        // +0x48 attribute "RampUp"
+        float rampDown = 0.0f;                      // +0x4C attribute "RampDown"
         float field_50 = 0.0f;                      // +0x50 attribute 0x7C8F6049
-        float field_54 = 0.0f;                      // +0x54 attribute 0x8C014439
+        float resistance = 0.0f;                    // +0x54 attribute "resistance"
     };
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then the volumes (0x001C7F28).
@@ -215,7 +215,7 @@ public:
     ape::Vec3 aimOffset{};              // 0x1A0 attribute 0xCC0D6864
     uint32_t field_1B0 = 0;             // 0x1B0 hash 0x7242FC8F
     // Placement defaults (TurretActorPlacement +0x110..+0x135).
-    uint32_t field_1B4 = 0;             // 0x1B4 hash 0x53FFAFC2
+    uint32_t activationTrigger = 0;     // 0x1B4 attribute "ActivationTrigger"
     float field_1B8[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};   // 0x1B8..0x1D0
     float field_1D4 = 0.34906584f;      // 0x1D4 attribute 0x2D3AC4D0 (radians; degrees in the file)
     float field_1D8 = 0.08726646f;      // 0x1D8 attribute 0x2C30B0AF (radians; degrees in the file)
@@ -243,8 +243,8 @@ public:
     explicit RadiusActivateActorDef(const struct RadiusActivateActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001D40A8)
     ~RadiusActivateActorDef() override;
-    uint32_t field_190 = 0;             // 0x190 placement default (hash 0x53FFAFC2)
-    float field_194 = 0.0f;             // 0x194 placement default (attribute "DetectRadius")
+    uint32_t activationTrigger = 0;     // 0x190 placement default (attribute "ActivationTrigger")
+    float detectRadius = 0.0f;          // 0x194 placement default (attribute "DetectRadius")
     // 0x198 hash 0xCD839910: character (CharacterDef::characterName) a near player must be to
     // open the actor; 0 for anyone.
     uint32_t requiredCharacter = 0;
@@ -347,9 +347,9 @@ public:
     // Three per-piece values (attributes "TimeRampup", 0xEABE8E36, "TimeRampdown"
     // of a piece element; 3 each by default, never negative).
     struct Record {
-        float field_00 = 3.0f;
+        float timeRampUp = 3.0f;
         float field_04 = 3.0f;
-        float field_08 = 3.0f;
+        float timeRampDown = 3.0f;
     };
     explicit BreakableChainDef(const struct BreakableChainDefDesc& desc);   // 0x001A44E0
     ~BreakableChainDef() override;

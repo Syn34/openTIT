@@ -347,16 +347,16 @@ struct ProjectileMineDefDesc : PhysicalEntityDefDesc {
     {
         classBits |= kClass_ProjectileMine;
     }
-    uint32_t field_158 = 0;     // 0x158
-    float field_15C = 1.0f;     // 0x15C
+    uint32_t splinePath = 0;    // 0x158
+    float splineSpeed = 1.0f;   // 0x15C
     bool field_160 = false;     // 0x160
-    float field_164 = 1.0f;     // 0x164
+    float aggroRadius = 1.0f;   // 0x164
     float field_168 = 0.0f;     // 0x168
     float field_16C = 1.0f;     // 0x16C
     float field_170 = 0.0f;     // 0x170
     float field_174 = 0.0f;     // 0x174
     bool field_178 = false;     // 0x178
-    bool field_179 = true;      // 0x179
+    bool aggroEnabled = true;   // 0x179
     bool field_17A = false;     // 0x17A
 
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -374,22 +374,22 @@ void ProjectileMineDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     bool default160 = false, default17A = false;
     if (parent && (parent->classBits & kClass_ProjectileMine)) {
         const auto* mine = static_cast<const ProjectileMineDef*>(parent);
-        defaultHash = mine->field_194;
-        default15C = mine->field_198;
+        defaultHash = mine->splinePath;
+        default15C = mine->splineSpeed;
         default160 = mine->field_19C;
-        default164 = mine->field_1A0;
+        default164 = mine->aggroRadius;
         default17A = mine->field_1B6;
     }
-    elem->GetHash(ape::NameHash("SplinePath"), &field_158, defaultHash);
-    elem->GetFloat(ape::NameHash("SplineSpeed"), &field_15C, default15C);
+    elem->GetHash(ape::NameHash("SplinePath"), &splinePath, defaultHash);
+    elem->GetFloat(ape::NameHash("SplineSpeed"), &splineSpeed, default15C);
     elem->GetBool(0xFBCDDB3Bu, &field_160, default160);
-    elem->GetFloat(ape::NameHash("AggroRadius"), &field_164, default164);
+    elem->GetFloat(ape::NameHash("AggroRadius"), &aggroRadius, default164);
     elem->GetFloat(0x35FE9ECFu, &field_168, 0.0f);
     elem->GetFloat(0x37CC9D25u, &field_16C, 1.0f);
     elem->GetFloat(0xB289BA5Eu, &field_170, 0.0f);
     elem->GetFloat(0x9EB4518Au, &field_174, 0.0f);
     elem->GetBool(0x0927884Eu, &field_178, false);
-    elem->GetBool(ape::NameHash("AggroEnabled"), &field_179, true);
+    elem->GetBool(ape::NameHash("AggroEnabled"), &aggroEnabled, true);
     elem->GetBool(0x644AB625u, &field_17A, default17A);
 }
 
@@ -403,16 +403,16 @@ EntityDef* CreateProjectileMineDef(ape::xml::XmlElement* root, ape::xml::XmlElem
     ProjectileMineDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
     auto* def = new ProjectileMineDef(desc);
-    def->field_194 = desc.field_158;
-    def->field_198 = desc.field_15C;
+    def->splinePath = desc.splinePath;
+    def->splineSpeed = desc.splineSpeed;
     def->field_19C = desc.field_160;
-    def->field_1A0 = desc.field_164;
+    def->aggroRadius = desc.aggroRadius;
     def->field_1A4 = desc.field_168;
     def->field_1A8 = desc.field_16C;
     def->field_1AC = desc.field_170;
     def->field_1B0 = desc.field_174;
     def->armOnApproach = desc.field_178;
-    def->field_1B5 = desc.field_179;
+    def->aggroEnabled = desc.aggroEnabled;
     def->field_1B6 = desc.field_17A;
     if (def->templateBody)
         RigidBodySetCollisionLayer(def->templateBody, 23);

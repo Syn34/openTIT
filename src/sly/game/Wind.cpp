@@ -594,7 +594,7 @@ void RemoveAt(std::vector<WindInstance*>& list, size_t index)
 // @func 0x004ACD68 WindSystem::WindSystem
 WindSystem::WindSystem(const WindFieldDesc& desc)
     : name(desc.name), kind(desc.kind), transform(desc.frame), strength(desc.strength), rampUp(desc.rampUp),
-      rampDown(desc.rampDown), field_6C(desc.field_5C), airDampeningTime(desc.airDampeningTime),
+      rampDown(desc.rampDown), resistance(desc.resistance), airDampeningTime(desc.airDampeningTime),
       airDampeningPercent(desc.airDampeningPercent), field_78(desc.field_68)
 {
     active.reserve(4);
@@ -895,13 +895,13 @@ void UpdateEconomyTimers(float dt)
             // NOTE: the console also sets placement bit 30 from the sign bit
             // of the definition's word +0x12C (class not identified).
             placement.flags |= 0x20;
-            placement.settings.field_00 = request.launchVelocity;
+            placement.settings.velocity = request.launchVelocity;
             placement.settings.rotation = request.angularVelocity;
             // NOTE: the console stores the spawner's pointer in the word at
             // +0x110 (settings.field_20, a float in the port); the spawner is
             // set on the entity below instead.
-            placement.field_114 = -1.0f;
-            placement.field_118 = g_throwGlobalGravityScalar.Get();
+            placement.mass = -1.0f;
+            placement.gravityScalar = g_throwGlobalGravityScalar.Get();
             placement.field_11C = false;
             spawned = def->Spawn(&placement);
         } else {

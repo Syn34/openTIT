@@ -40,7 +40,7 @@ Entity* GadgetActorDef::Spawn(EntityPlacement* placement)
 // sequence resumes at the definition's start slot on the first update.
 GadgetActor::GadgetActor(const objects::GadgetActorInstanceDesc& desc) : ActorEntity(desc)
 {
-    savedTime = desc.field_EC;
+    savedTime = desc.timeOffset;
     sequenceFlags &= ~(kSeq_ResumePending | kSeq_Scaled);
     const auto* soundDef = static_cast<const GadgetActorDef*>(desc.def);
     for (int i = 0; i < 7; ++i) {
@@ -147,7 +147,7 @@ PressSwitchActor::PressSwitchActor(const objects::PressSwitchActorInstanceDesc& 
         flags240 |= 0x20;
     const auto* switchDef = static_cast<const PressSwitchActorDef*>(desc.def);
     partBody = PartBody(*this, uint32_t(switchDef->field_190));
-    if (switchDef->field_194)
+    if (switchDef->activationSpln)
         flags240 |= 0x04;
 }
 
@@ -160,7 +160,7 @@ Entity* PressDeactivateActorDef::Spawn(EntityPlacement* placement)
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
-    desc.field_F0 = field_1B8;
+    desc.activationTime = activationTime;
     desc.typeBits[1] |= 0x1000000u;
     placement->FillInstanceDesc(desc);
     auto* actor = new PressDeactivateActor(desc);
@@ -171,7 +171,7 @@ Entity* PressDeactivateActorDef::Spawn(EntityPlacement* placement)
 // @func 0x001C2BE0 PressDeactivateActor::PressDeactivateActor
 // Light parts without a body are skipped.
 PressDeactivateActor::PressDeactivateActor(const objects::PressDeactivateActorInstanceDesc& desc)
-    : GadgetActor(desc), field_258(desc.field_F0)
+    : GadgetActor(desc), activationTime(desc.activationTime)
 {
     lightFlags &= 0x1F;
     const auto* lightDef = static_cast<const PressDeactivateActorDef*>(desc.def);
@@ -194,8 +194,8 @@ Entity* RadiusActivateActorDef::Spawn(EntityPlacement* placement)
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
-    desc.field_F0 = field_190;
-    desc.field_F4 = field_194;
+    desc.activationTrigger = activationTrigger;
+    desc.detectRadius = detectRadius;
     desc.typeBits[1] |= 0x4000000u;
     placement->FillInstanceDesc(desc);
     auto* actor = new RadiusActivateActor(desc);
@@ -204,7 +204,7 @@ Entity* RadiusActivateActorDef::Spawn(EntityPlacement* placement)
 }
 
 RadiusActivateActor::RadiusActivateActor(const objects::RadiusActivateActorInstanceDesc& desc)
-    : GadgetActor(desc), attachedName(desc.field_F0), rangeSq(desc.field_F4 * desc.field_F4)
+    : GadgetActor(desc), attachedName(desc.activationTrigger), rangeSq(desc.detectRadius * desc.detectRadius)
 {
     lookupFlags &= 0x7F;
     holdWrap = false;
@@ -219,7 +219,7 @@ Entity* TurretActorDef::Spawn(EntityPlacement* placement)
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
-    desc.field_F0 = field_1B4;
+    desc.activationTrigger = activationTrigger;
     for (int i = 0; i < 7; ++i)
         desc.field_F4[i] = field_1B8[i];
     desc.field_110 = field_1E0;
@@ -234,7 +234,7 @@ Entity* TurretActorDef::Spawn(EntityPlacement* placement)
 
 // @func 0x001CB000 TurretActor::TurretActor
 TurretActor::TurretActor(const objects::TurretActorInstanceDesc& desc)
-    : GadgetActor(desc), field_2F4(desc.field_F0), field_2F8(desc.field_F4[0]), field_2FC(desc.field_F4[1]),
+    : GadgetActor(desc), activationTrigger(desc.activationTrigger), field_2F8(desc.field_F4[0]), field_2FC(desc.field_F4[1]),
       field_31C(desc.field_F4[2]), field_320(desc.field_F4[3]), field_324(desc.field_F4[4]),
       shotCount(desc.field_110)
 {

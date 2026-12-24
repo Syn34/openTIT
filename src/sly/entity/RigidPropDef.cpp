@@ -159,7 +159,7 @@ Entity* RigidPropDef::Spawn(EntityPlacement* placement)
     // NOTE: the word +0xF0 of the description carries a fresh collision group
     // here, but the placement's own value (attribute 0xCEDD379A) replaces it.
     const uint32_t group = PhysicsWorldNewCollisionGroup();
-    std::memcpy(&desc.settings.field_20, &group, sizeof(group));
+    std::memcpy(&desc.settings.gravityScalar, &group, sizeof(group));
     placement->FillInstanceDesc(desc);
     RigidProp* prop = new RigidProp(desc);
     prop->OnSpawn();
@@ -170,7 +170,7 @@ Entity* RigidPropDef::Spawn(EntityPlacement* placement)
 RigidProp::RigidProp(const objects::RigidPropInstanceDesc& desc) : RigidBodyEntity(desc)
 {
     field_1A0 = ape::world::kWorldZero;
-    std::memcpy(&collisionGroup, &desc.settings.field_20, sizeof(collisionGroup));   // the word as it is
+    std::memcpy(&collisionGroup, &desc.settings.gravityScalar, sizeof(collisionGroup));   // the word as it is
 
     const RigidPropDef* propDef = Def();
     if (propDef->templateBody) {
@@ -179,7 +179,7 @@ RigidProp::RigidProp(const objects::RigidPropInstanceDesc& desc) : RigidBodyEnti
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
-            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.velocity);
             RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
         }
         RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);

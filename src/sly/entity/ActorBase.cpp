@@ -76,11 +76,11 @@ ActorEntity::ActorEntity(const objects::ActorInstanceDesc& desc)
                 RigidBodyAddEntityListener(body, static_cast<EntityInterface180*>(this));
             }
             Part part;
-            part.offset = defPart.field_10;
-            if (defPart.field_24 != 0) {
-                part.bone = object ? FindBone(defPart.field_24) : -1;
+            part.offset = defPart.colOffset;
+            if (defPart.partName != 0) {
+                part.bone = object ? FindBone(defPart.partName) : -1;
                 if (part.bone == -1)
-                    part.locator = EntityFindObject(this, defPart.field_24);
+                    part.locator = EntityFindObject(this, defPart.partName);
             }
             ape::Matrix34 placed;
             PlacePart(placed, part, object ? object->GetWorld() : ape::world::kWorldIdentity);

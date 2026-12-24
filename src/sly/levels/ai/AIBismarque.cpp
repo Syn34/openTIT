@@ -1659,7 +1659,7 @@ void BismarqueAI::Attach(Entity* attached)
     wind.strength = g_bismarqueWindStrength;
     wind.rampUp = g_bismarqueWindRampUp;
     wind.rampDown = g_bismarqueWindRampDown;
-    wind.field_5C = 0.0f;
+    wind.resistance = 0.0f;
     wind.airDampeningTime = g_bismarqueWindAirDampeningTime;
     wind.airDampeningPercent = g_bismarqueWindAirDampeningPercent;
     wind.field_68 = true;

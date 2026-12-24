@@ -50,16 +50,16 @@ public:
     explicit ProjectileMineDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
     ~ProjectileMineDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x000F4B40)
-    uint32_t field_194 = 0;       // 0x194 hash "SplinePath"
-    float field_198 = 1.0f;       // 0x198 attribute "SplineSpeed"
+    uint32_t splinePath = 0;      // 0x194 hash "SplinePath"
+    float splineSpeed = 1.0f;     // 0x198 attribute "SplineSpeed"
     bool field_19C = false;       // 0x19C attribute 0xFBCDDB3B
-    float field_1A0 = 1.0f;       // 0x1A0 attribute "AggroRadius"
+    float aggroRadius = 1.0f;     // 0x1A0 attribute "AggroRadius"
     float field_1A4 = 0.0f;       // 0x1A4 attribute 0x35FE9ECF
     float field_1A8 = 1.0f;       // 0x1A8 attribute 0x37CC9D25
     float field_1AC = 0.0f;       // 0x1AC attribute 0xB289BA5E
     float field_1B0 = 0.0f;       // 0x1B0 attribute 0x9EB4518A
     bool armOnApproach = false;   // 0x1B4 attribute 0x0927884E. NOTE: name from use (arms the mine in state 1)
-    bool field_1B5 = true;        // 0x1B5 attribute "AggroEnabled"
+    bool aggroEnabled = true;     // 0x1B5 attribute "AggroEnabled"
     bool field_1B6 = false;       // 0x1B6 attribute 0x644AB625
 };
 
@@ -153,8 +153,8 @@ public:
     void SetState(int newState);
     // Heads for `point` and switches to state 1 (0x000F5E28).
     void SetTargetPoint(const ape::Vec3& point);
-    // When the definition lets the mine chase (field_1B5) and the first
-    // player is within field_1A0 of it, takes the player as its target (the
+    // When the definition lets the mine chase (aggroEnabled) and the first
+    // player is within aggroRadius of it, takes the player as its target (the
     // offscreen marker follows it), restarts its two tweens and heads for
     // the player in state 3 (0x000F5200).
     void AcquireTarget();
@@ -164,7 +164,7 @@ public:
 
     bool armed = false;       // 0x270
     int32_t state = 0;        // 0x274
-    void* spline = nullptr;   // 0x278 spline path (ProjectileMineDef::field_194)
+    void* spline = nullptr;   // 0x278 spline path (ProjectileMineDef::splinePath)
     float splineDistance = 0.0f;   // 0x27C distance travelled along the spline path
     bool forward = true;           // 0x280 travelling the spline forwards
     ape::Vec3 field_2D0{};    // 0x2D0

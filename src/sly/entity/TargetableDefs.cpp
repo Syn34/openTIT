@@ -281,15 +281,15 @@ EntityDef* CreateSystemCrackerDroneDef(ape::xml::XmlElement* root, ape::xml::Xml
         auto* info = new TargetStackInfo();
         def->entries.PushBack(info);
         child->GetHash(ape::NameHash("Name"), &info->templateName, 0);
-        child->GetHash(ape::NameHash("Part"), &info->field_24, 0);
-        child->GetHash(ape::NameHash("Entity"), &info->field_28, 0);
+        child->GetHash(ape::NameHash("Part"), &info->part, 0);
+        child->GetHash(ape::NameHash("Entity"), &info->entity, 0);
         child->GetFloat(ape::NameHash("RotateDir"), &info->spinRate, 0.0f);
-        child->GetHash(ape::NameHash("RotateStyle"), &info->field_30, 0);
+        child->GetHash(ape::NameHash("RotateStyle"), &info->rotateStyle, 0);
         child->GetBool(0x8A0781F4u, &info->field_36, false);
         child->GetBool(0x716F7D47u, &info->field_34, false);
         child->GetBool(ape::NameHash("ProtectHealth"), &info->shieldsParent, false);
-        child->GetBool(ape::NameHash("NeedsLoop"), &info->field_37, false);
-        child->GetInt(ape::NameHash("Stage"), &info->field_38, 0);
+        child->GetBool(ape::NameHash("NeedsLoop"), &info->needsLoop, false);
+        child->GetInt(ape::NameHash("Stage"), &info->stage, 0);
         if (const char* text = child->GetString(ape::NameHash("Name")))
             std::snprintf(info->name, sizeof(info->name), "%s", text);
     }
@@ -326,7 +326,7 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
         const auto* block = static_cast<const PushBlockDef*>(parent);
         if (block->templateBody)
             defaults.bodyName = HavokBodyName(block->templateBody);
-        defaults.field_A4 = block->field_E8;
+        defaults.moveSpeed = block->moveSpeed;
         defaults.field_A8 = block->field_EC;
         defaults.navMode = block->navMode;
         defaults.blockFlags = block->blockFlags & 0xE0000000u;
@@ -355,7 +355,7 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
         elem->GetHash(kAttr_PushBlockHashes[i], &field_90[i], defaults.field_90[i]);
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(ape::NameHash("MoveSpeed"), &field_A4, defaults.field_A4);
+    elem->GetFloat(ape::NameHash("MoveSpeed"), &moveSpeed, defaults.moveSpeed);
     elem->GetFloat(ape::NameHash("ImpactSpeedScale"), &field_A8, defaults.field_A8);
     elem->GetHash(ape::NameHash("ObstacleType"), &navMode, defaults.navMode);
     for (int i = 0; i < 3; ++i) {
@@ -368,7 +368,7 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
 
 // @func 0x001B37E8 PushBlockDef::PushBlockDef
 PushBlockDef::PushBlockDef(const PushBlockDefDesc& desc)
-    : ScriptedEntityDef(desc), points(desc.points.Count()), field_E8(desc.field_A4), field_EC(desc.field_A8),
+    : ScriptedEntityDef(desc), points(desc.points.Count()), moveSpeed(desc.moveSpeed), field_EC(desc.field_A8),
       navMode(desc.navMode)
 {
     blockFlags = (blockFlags & 0x1FFFFFFFu) | (desc.blockFlags & 0xE0000000u);

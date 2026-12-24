@@ -375,7 +375,7 @@ bool SentryLightActor::PostUpdate(float dt)
 Entity* SentryLightActorDef::Spawn(EntityPlacement* placement)
 {
     SentryLightActorInstanceDesc desc(InstanceName(placement), this);
-    desc.field_EC = 0.0f;
+    desc.timeOffset = 0.0f;
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -423,7 +423,7 @@ void CreateSentryLight(void* target, uint32_t objectName)
 
     SentryLightActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
                                       ape::world::kWorldUnitScale, true, false);
-    desc.field_EC = 0.0f;
+    desc.timeOffset = 0.0f;
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = lightDef->slotSounds[i].duration;

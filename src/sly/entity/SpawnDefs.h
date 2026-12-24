@@ -87,7 +87,7 @@ public:
 
     ape::Vec4 rotation;          // +0x10 base orientation (quaternion from Euler degrees)
     ape::Vec3 rotationRange;     // +0x20 random orientation range (radians)
-    ape::Vec3 field_30;          // +0x30 NOTE: offset/extent pair of the volume (box min/max?)
+    ape::Vec3 instancePos;       // +0x30 NOTE: offset/extent pair of the volume (box min/max?)
     ape::Vec3 field_40;          // +0x40
     ape::Vec3 field_50;          // +0x50 angle range (radians)
     ape::Vec3 field_60;          // +0x60 angle range (radians)
@@ -106,11 +106,11 @@ public:
     SpawnVolumeDefA();
     ~SpawnVolumeDefA() override;
     void Parse(ape::xml::XmlElement* elem);
-    // field_80 plus a random amount within +-field_90 per axis; the
+    // ptVel plus a random amount within +-field_90 per axis; the
     // direction is not used (0x000F64C8).
     ape::Vec3 RandomVelocity(const ape::Vec3& direction) const override;
 
-    ape::Vec3 field_80;   // +0x80 attribute "PtVel": base velocity
+    ape::Vec3 ptVel;      // +0x80 attribute "PtVel": base velocity
     ape::Vec3 field_90;   // +0x90 attribute 0xAAB0F29E: random velocity range per axis
 };
 
