@@ -215,7 +215,6 @@ constexpr float kOrbitHitDamage = 100.0f;
 // a body's centre may be from the point.
 constexpr float kOrbitBoxHalf = 1.0f;
 constexpr float kOrbitReachSq = 100.0f;
-constexpr int kMaxOrbitBodies = 64;
 } // namespace
 
 // @func 0x0016DDC0 AlterEgoBentleyScriptStateA::Update
@@ -269,10 +268,8 @@ void AlterEgoBentleyScriptStateA::Update(void* owner, float dt)
 
     const ape::Vec3 reach = {point.x - kOrbitBoxHalf, point.y - kOrbitBoxHalf, point.z - kOrbitBoxHalf, 0.0f};
     const ape::Vec3 reachMax = {point.x + kOrbitBoxHalf, point.y + kOrbitBoxHalf, point.z + kOrbitBoxHalf, 0.0f};
-    physics::WorldObject* bodies[kMaxOrbitBodies];
-    const int count = physics::QueryAabbObjects(reach, reachMax, bodies, kMaxOrbitBodies, false);
-    for (int i = 0; i < count; ++i) {
-        physics::Body* body = bodies[i]->AsBody();
+    for (physics::WorldObject* object : physics::QueryAabbObjects(reach, reachMax)) {
+        physics::Body* body = object->AsBody();
         if (!body)
             continue;
         Entity* other = reinterpret_cast<Entity*>(uintptr_t(body->GetProperty(physics::kProp_OwnerPtr)));
@@ -290,9 +287,9 @@ void AlterEgoBentleyScriptStateA::Update(void* owner, float dt)
         hit.data.knock.amount = (target->def && target->def->nameHash == kDef_OrbitImmune) ? 0.0f : kOrbitHitDamage;
         target->OnHitCategory3(hit);
         if (target->health <= 0.0f) {
-            bentley->ForgetHavokObject(bodies[i]);
+            bentley->ForgetHavokObject(object);
             if (partner)
-                partner->ForgetHavokObject(bodies[i]);
+                partner->ForgetHavokObject(object);
         }
     }
 }

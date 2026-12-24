@@ -2586,12 +2586,10 @@ void CompoundEntity::DropBomb()
 
     const ape::Vec3 lo = {centre.x - kRadius, centre.y - kRadius, centre.z - kRadius, 0.0f};
     const ape::Vec3 hi = {centre.x + kRadius, centre.y + kRadius, centre.z + kRadius, 0.0f};
-    physics::WorldObject* found[128];
-    const int count = physics::QueryAabbObjects(lo, hi, found, 128, false);
-    for (int i = 0; i < count; ++i) {
-        if (found[i]->Type() != physics::ObjectType::Body)
+    for (const physics::WorldObject* object : physics::QueryAabbObjects(lo, hi)) {
+        if (object->Type() != physics::ObjectType::Body)
             continue;
-        const auto* body = static_cast<const physics::Body*>(found[i]);
+        const auto* body = static_cast<const physics::Body*>(object);
         Entity* owner = physics::OwnerEntity(body);
         if (!owner || !(owner->typeBits[0] & kType_Physical) || owner == this || owner == otherBentley)
             continue;

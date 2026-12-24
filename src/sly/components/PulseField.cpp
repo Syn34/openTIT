@@ -110,11 +110,7 @@ void PulseFieldComponent::CollectEntities(float dt)
     const ape::Vec3& center = owner->Position();
     const ape::Vec3 boxMin = {center.x - radius, center.y - radius, center.z - radius, 0.0f};
     const ape::Vec3 boxMax = {center.x + radius, center.y + 4.0f, center.z + radius, 0.0f};
-    constexpr int kMaxFound = 64;
-    entity::Entity* found[kMaxFound];
-    const int count = physics::QueryAabbEntities(boxMin, boxMax, found, kMaxFound, false);
-    for (int i = 0; i < count; ++i) {
-        entity::Entity* e = found[i];
+    for (entity::Entity* e : physics::QueryAabbEntities(boxMin, boxMax, false)) {
         if (e == owner || e->HasTypeBit(6) || !e->HasTypeBit(1))
             continue;
         AddEntity(e);

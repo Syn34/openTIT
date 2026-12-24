@@ -16,6 +16,7 @@
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace sly {
 namespace entity { class Entity; }
@@ -50,20 +51,16 @@ bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterI
 
 // Entities owning the collidables whose broadphase bounds overlap the box
 // [min, max] (the physics world's broadphase querySingleAabb, world +0x58
-// slot 19, resolved through the "OwnerPtr" property 0x91C7CF5B). Fills at
-// most `maxCount` and returns how many; collidables without an owner are
-// skipped. Phantoms (broadphase type 2) are only included with
+// slot 19, resolved through the "OwnerPtr" property 0x91C7CF5B). Collidables
+// without an owner are skipped. Phantoms (broadphase type 2) are only included with
 // `includePhantoms`.
-int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount,
-                      bool includePhantoms = true);
+std::vector<entity::Entity*> QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, bool includePhantoms = true);
 
 // The bodies (and, with `includePhantoms`, phantoms) themselves whose
 // bounds overlap the box [min, max], whether or not an entity owns them
 // (the same broadphase query as QueryAabbEntities, for callers that need the
-// collidable: its shape, filter word or owner via OwnerEntity). Fills at
-// most `maxCount` and returns how many.
-int QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, WorldObject** out, int maxCount,
-                     bool includePhantoms = false);
+// collidable: its shape, filter word or owner via OwnerEntity).
+std::vector<WorldObject*> QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, bool includePhantoms = false);
 
 } // namespace physics
 } // namespace sly

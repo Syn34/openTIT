@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace sly {
 namespace components {
@@ -40,7 +41,6 @@ constexpr int32_t kMode_Phantoms = 2;
 // The console's ray collector keeps eight hits and the broadphase query
 // result grows as needed; the port caps the box query.
 constexpr int kMaxRayHits = 8;
-constexpr int kMaxQueryEntities = 256;
 // Ray hits on collision layers from here on do not block the aim ray.
 constexpr uint32_t kFirstNonBlockingLayer = 16;
 
@@ -380,16 +380,15 @@ void TargetingComponent::Update(float dt)
         if (list->kind != 1 && list->KindAllowed())
             reach = std::max(reach, list->range->radius);
     }
-    entity::Entity* found[kMaxQueryEntities];
-    int foundCount = 0;
+    std::vector<entity::Entity*> found;
     if (reach > 0.0f) {
         const ape::Vec3& p = aim.translation;
         const ape::Vec3 min{p.x - reach, p.y - reach, p.z - reach, 0.0f};
         const ape::Vec3 max{p.x + reach, p.y + reach, p.z + reach, 0.0f};
-        foundCount = physics::QueryAabbEntities(min, max, found, kMaxQueryEntities, (mode & kMode_Phantoms) != 0);
+        found = physics::QueryAabbEntities(min, max, (mode & kMode_Phantoms) != 0);
     }
     for (TargetList* list : lists)
-        list->UpdateFromQuery(aim, found, foundCount);
+        list->UpdateFromQuery(aim, found.data(), int(found.size()));
 }
 
 // @func 0x00271080 TargetingComponent::AimFrame

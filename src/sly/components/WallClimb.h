@@ -90,12 +90,13 @@ public:
     // most pi * dt), its origin offset30.z + 0.1 off the wall plane; the
     // ledge flag and surface of the wall land in wallLedge / wallSurface (0x002CEF30).
     bool RefreshClimbFrame(float dt);
-    // Looks sideways for more wall: along the climb direction of quadrant
-    // `side` (0 up, 1 -x, 2 down, 3 +x of the owner's frame) from the
-    // contact reference, as far as the character's body can move (at most
-    // `maxDistance`), FindWall (grab reach) is tried every 0.5 from
-    // `firstStep` on; three hits found the wall. `outPoint` (moved back down
-    // to the owner's height) and `outNormal` are those of the last hit
+    // Looks sideways for more wall in the direction of quadrant `side` (0 up,
+    // 1 -x, 2 down, 3 +x of the owner's frame). A ray that way from the
+    // contact reference (offset30.y above the owner's origin) shortens
+    // `maxDistance` to the first body it meets; then FindWall (grab reach)
+    // is tried from the owner's origin moved along by every 0.5 from
+    // `firstStep` on, and three hits found the wall. `outPoint` (moved back
+    // down by offset30.y) and `outNormal` are those of the last hit
     // (0x002CDD68).
     bool FindCornerWall(int side, float firstStep, float maxDistance, ape::Vec3* outPoint, ape::Vec3* outNormal);
     // Which quadrants (0 up, 1 left, 2 down, 3 right, see

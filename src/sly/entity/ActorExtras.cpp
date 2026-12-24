@@ -124,12 +124,9 @@ Entity* InteractivePropC::FindTargetAlong(const ape::Matrix34& aim, float near, 
     const ape::Vec3 lo = {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z), 0.0f};
     const ape::Vec3 hi = {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z), 0.0f};
 
-    Entity* found[64];
-    const int count = physics::QueryAabbEntities(lo, hi, found, 64, true);
     const uint32_t ownId = GetRenderId();
-    for (int i = 0; i < count; ++i) {
-        Entity* entity = found[i];
-        if (!entity || entity == this || !(entity->typeBits[0] & kType_Damageable))
+    for (Entity* entity : physics::QueryAabbEntities(lo, hi)) {
+        if (entity == this || !(entity->typeBits[0] & kType_Damageable))
             continue;
         if (skipBit13 && (entity->typeBits[0] & kType_Bit13))
             continue;

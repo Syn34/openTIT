@@ -28,6 +28,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <vector>
 
 namespace sly {
 namespace levels {
@@ -225,7 +226,6 @@ namespace {
 constexpr uint32_t kBone_Shove = ape::NameHash("body");  // NOTE: bone name unknown
 constexpr float kShoveRadius = 7.0f;
 constexpr float kShoveDepth = 4.0f;                    // half extent of the query box on z
-constexpr int kMaxShoveBodies = 64;                    // NOTE: the console's result array grows
 } // namespace
 
 // @func 0x00029118 PatternBossAI::ShoveNearbyEntities
@@ -247,10 +247,8 @@ void PatternBossAI::ShoveNearbyEntities()
 
     const ape::Vec3 boxMin{origin.x - kShoveRadius, origin.y - kShoveRadius, origin.z - kShoveDepth, 0.0f};
     const ape::Vec3 boxMax{origin.x + kShoveRadius, origin.y + kShoveRadius, origin.z + kShoveDepth, 0.0f};
-    physics::WorldObject* bodies[kMaxShoveBodies];
-    const int count = physics::QueryAabbObjects(boxMin, boxMax, bodies, kMaxShoveBodies, false);
-    for (int i = 0; i < count; ++i) {
-        Entity* other = physics::OwnerEntity(bodies[i]);
+    for (physics::WorldObject* body : physics::QueryAabbObjects(boxMin, boxMax)) {
+        Entity* other = physics::OwnerEntity(body);
         if (!other)
             continue;
         const uint32_t types = other->typeBits[0];
@@ -275,7 +273,6 @@ void PatternBossAI::ShoveNearbyEntities()
 namespace {
 constexpr float kBeamMaxLength = 40.0f;
 constexpr float kBeamDepth = 4.0f;                     // extra reach of the query box on z
-constexpr int kMaxBeamBodies = 64;                     // NOTE: the console's result array grows
 constexpr uint32_t kReaction_Fire = ape::NameHash("Fire");
 constexpr uint32_t kScriptVar_BeamMesh = ape::NameHash("LaserABeam");  // NOTE: var names unknown
 constexpr uint32_t kScriptVar_BeamEnd = ape::NameHash("localEyeMatrix");
@@ -313,20 +310,17 @@ void PatternBossAI::UpdateBeam()
     dir.y *= invLen;
     dir.z *= invLen;
 
-    physics::WorldObject* bodies[kMaxBeamBodies];
-    const int count = physics::QueryAabbObjects(boxMin, boxMax, bodies, kMaxBeamBodies, false);
-    Entity* victims[kMaxBeamBodies];
-    int victimCount = 0;
+    std::vector<Entity*> victims;
     Entity* blocker = nullptr;
     float length = kBeamMaxLength;
-    for (int i = 0; i < count; ++i) {
-        Entity* other = physics::OwnerEntity(bodies[i]);
+    for (physics::WorldObject* body : physics::QueryAabbObjects(boxMin, boxMax)) {
+        Entity* other = physics::OwnerEntity(body);
         if (other) {
             const uint32_t types = other->typeBits[0];
             if ((types & 0x40u) || (types & 0x800u))
                 continue;
             if (types & 0x2000u) {
-                victims[victimCount++] = other;
+                victims.push_back(other);
                 continue;
             }
         }
@@ -358,8 +352,8 @@ void PatternBossAI::UpdateBeam()
         hit.data.knock.knockback = 0.0f;
         static_cast<entity::ScriptedEntity*>(blocker)->OnHitCategory3(hit);
     }
-    for (int i = 0; i < victimCount; ++i) {
-        auto* victim = static_cast<entity::ScriptedEntity*>(victims[i]);
+    for (Entity* hit : victims) {
+        auto* victim = static_cast<entity::ScriptedEntity*>(hit);
         const float dx = victim->transform.translation.x - origin.x;
         const float dz = victim->transform.translation.z - origin.z;
         if (std::sqrt(dx * dx + dz * dz) < length)

@@ -308,8 +308,9 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, const ape::Vec3& velo
             }
         }
         remaining = RemoveAlong(remaining, normal);
-        // Two planes: move along their crease.
-        if (slide > 0 && Dot(firstNormal, normal) < 0.999f) {
+        // Two planes: move along their crease, but only where the way along this one leads back into the
+        // last. (A rounded lip is met twice with slightly different normals; that is no corner.)
+        if (slide > 0 && Dot(firstNormal, normal) < 0.999f && Dot(remaining, firstNormal) < 0.0f) {
             ape::Vec3 crease = V(firstNormal.y * normal.z - firstNormal.z * normal.y,
                                  firstNormal.z * normal.x - firstNormal.x * normal.z,
                                  firstNormal.x * normal.y - firstNormal.y * normal.x);

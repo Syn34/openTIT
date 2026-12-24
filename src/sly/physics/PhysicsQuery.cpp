@@ -54,38 +54,22 @@ bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterI
     return true;
 }
 
-int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount,
-                      bool includePhantoms)
+std::vector<entity::Entity*> QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, bool includePhantoms)
 {
-    World* world = CurrentWorld();
-    if (!world || maxCount <= 0)
-        return 0;
-    std::vector<WorldObject*> objects;
-    world->QueryAabb({ min, max }, includePhantoms, objects);
-    int count = 0;
-    for (WorldObject* object : objects) {
-        // Owner pointer only (the console reads "OwnerPtr" without checking the type).
-        auto* owner = reinterpret_cast<entity::Entity*>((uintptr_t)object->GetProperty(kProp_OwnerPtr, 0));
-        if (!owner)
-            continue;
-        out[count++] = owner;
-        if (count == maxCount)
-            break;
-    }
-    return count;
+    std::vector<entity::Entity*> owners;
+    // Owner pointer only (the console reads "OwnerPtr" without checking the type).
+    for (WorldObject* object : QueryAabbObjects(min, max, includePhantoms))
+        if (auto* owner = reinterpret_cast<entity::Entity*>((uintptr_t)object->GetProperty(kProp_OwnerPtr, 0)))
+            owners.push_back(owner);
+    return owners;
 }
 
-int QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, WorldObject** out, int maxCount,
-                     bool includePhantoms)
+std::vector<WorldObject*> QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, bool includePhantoms)
 {
-    World* world = CurrentWorld();
-    if (!world || maxCount <= 0)
-        return 0;
     std::vector<WorldObject*> objects;
-    world->QueryAabb({ min, max }, includePhantoms, objects);
-    const int count = std::min(maxCount, int(objects.size()));
-    std::copy_n(objects.begin(), count, out);
-    return count;
+    if (World* world = CurrentWorld())
+        world->QueryAabb({ min, max }, includePhantoms, objects);
+    return objects;
 }
 
 } // namespace physics

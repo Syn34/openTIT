@@ -2404,10 +2404,10 @@ bool LateInClimbStep(int step)
 }
 
 // WallClimbComponent::FindCornerWall (0x002CDD68).
-bool FindCornerWall(components::WallClimbComponent* climb, int side, float reach, float height,
+bool FindCornerWall(components::WallClimbComponent* climb, int side, float firstStep, float maxDistance,
                     ape::Vec3* outPoint, ape::Vec3* outNormal)
 {
-    return climb->FindCornerWall(side, reach, height, outPoint, outNormal);
+    return climb->FindCornerWall(side, firstStep, maxDistance, outPoint, outNormal);
 }
 
 // WallClimbComponent::ProbeOpenDirections (0x002CE360).
@@ -4683,7 +4683,7 @@ bool Character::HandleState35(const StateMessage& msg)
         pole->halfLengthT = std::min(physics->CollisionSize().y / SplineLength(spline), 0.5f);
 
     components::AnimComponent* anim = AnimOf(this);
-    const bool reversed = (data->flags & kSidle_Reversed) != 0;
+    bool reversed = (data->flags & kSidle_Reversed) != 0;
     const bool superHeld = AbilityUsable(kAbility_PoleSuper) && input->IsHeld(kAction_PoleSuper);
     // Moves along the pole at `speed`; false when an end stopped it.
     auto advance = [&](float speed) {
@@ -4714,6 +4714,7 @@ bool Character::HandleState35(const StateMessage& msg)
             if (!isChain)
                 flip = Dot3(tangent, transform.yAxis) < 0.0f && !(data->flags & kSidle_ForwardOnly);
             data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (flip ? kSidle_Reversed : 0));
+            reversed = flip;   // the body frame below reads the new flag
             data->t = std::clamp(data->t, pole->halfLengthT, 1.0f - pole->halfLengthT);
             if (data->flags & kPole_Ice) {
                 const ape::Vec3 flat{data->entryVelocity.x, 0.0f, data->entryVelocity.z, 0.0f};

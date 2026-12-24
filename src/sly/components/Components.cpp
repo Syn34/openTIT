@@ -445,7 +445,6 @@ constexpr float kVortexHeight = 4.0f;                    // the box reaches this
 constexpr float kVortexMinDistance = 0.01f;
 constexpr float kVortexEyeRadius = 1.0f;
 constexpr float kVortexSwirl = 0.2f;
-constexpr int kVortexMaxEntities = 64;
 
 // Entity type bits the vortex looks at.
 constexpr uint32_t kType_Scripted = 1u << 1;
@@ -486,12 +485,8 @@ void VortexComponent::Update(float dt)
     const ape::Vec3 center = owner->transform.translation;
     const ape::Vec3 boxMin = {center.x - radius, center.y, center.z - radius, 0.0f};
     const ape::Vec3 boxMax = {center.x + radius, center.y + kVortexHeight, center.z + radius, 0.0f};
-    entity::Entity* found[kVortexMaxEntities];
-    const int count = physics::QueryAabbEntities(boxMin, boxMax, found, kVortexMaxEntities, false);
-
-    for (int i = 0; i < count; ++i) {
-        entity::Entity* e = found[i];
-        if (!e || VortexIgnores(owner, e))
+    for (entity::Entity* e : physics::QueryAabbEntities(boxMin, boxMax, false)) {
+        if (VortexIgnores(owner, e))
             continue;
         auto* scripted = static_cast<entity::ScriptedEntity*>(e);
         const float dx = center.x - e->transform.translation.x;

@@ -101,10 +101,7 @@ void ShowLargeProp()
 // @func 0x00049060 ElJefeAI::ClearArenaBox
 void ElJefeAI::ClearArenaBox(const ape::Vec3& min, const ape::Vec3& max, bool keep)
 {
-    entity::Entity* found[0x100];
-    const int count = physics::QueryAabbEntities(min, max, found, 0x100);
-    for (int i = 0; i < count; ++i) {
-        entity::Entity* candidate = found[i];
+    for (entity::Entity* candidate : physics::QueryAabbEntities(min, max)) {
         if (!candidate || !candidate->HasTypeBit(kTypeBit_Scripted))
             continue;
         auto* scripted = static_cast<entity::ScriptedEntity*>(candidate);
