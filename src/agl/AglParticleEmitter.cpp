@@ -442,7 +442,7 @@ void AglParticleEmitter::EvaluatePosition(const AglParticle& particle, float age
     if (props.path) {
         // Along the path, by the fraction of the lifetime elapsed.
         ape::Vec3 point = {};
-        props.path->spline.EvaluatePosition(age * invTtl, point, 0u, false);
+        props.path->spline.EvaluatePosition(age == 0.0f ? 0.0f : age * invTtl, point, 0u, false);
         offset[0] = point.x;
         offset[1] = point.y;
         offset[2] = point.z;

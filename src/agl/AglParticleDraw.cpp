@@ -381,7 +381,9 @@ void AglParticleEmitter::EvaluateParticles(AglParticleDrawPacket& packet, const 
             next = nullptr;
 
         const float age = m_time - particle.birthTime;
-        const float lifeT = packet.invTtl * age;                                  // of the nominal lifetime
+        // PC: with a lifetime of 0 the inverse is infinite. The console's SPU knows no infinity and gets 0 for a
+        // particle just born; here 0 times infinity would be no number, and the colour key a wild one.
+        const float lifeT = age == 0.0f ? 0.0f : packet.invTtl * age;             // of the nominal lifetime
         const float life = lifeT * (float(particle.lifeRate) * (1.0f / 127.0f));  // of this particle's lifetime
         if (life >= 1.0f)
             continue;

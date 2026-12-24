@@ -265,6 +265,10 @@ void BvpBattle::UpdateIntro()
             body->SetBodyEnabled(true);
         bentleyPilot = bentleyMech->FindDescendant(kPart_BentleyPilot);
     }
+    // PC: without the level's files (a game folder that is not complete) there are no mechs; the fight then waits
+    // instead of taking the game down.
+    if (!bentleyMech)
+        return;
     auto* newBentley = new BvpBentley(this, reinterpret_cast<WorldObject*>(bentleyMech),
                                       reinterpret_cast<WorldObject*>(bentleyPilot), HiddenVictim(bentleyTwin));
     newBentley->power = 0.5f;
