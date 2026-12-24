@@ -82,6 +82,10 @@ AglThermalVisionBase::AglThermalVisionBase()
 {
 }
 
+// Index of the thermal vision bucket in the scene buckets (creation order of
+// CreateSceneBuckets; 0x010DDAD0 on the console).
+constexpr int kThermalVisionBucket = 16;
+
 // @func 0x0054664C AglThermalVisionEffect::Apply
 void AglThermalVisionEffect::Apply()
 {
@@ -102,8 +106,9 @@ void AglThermalVisionEffect::Apply()
         return;
     NextNoiseOffset(noiseOffset);
     DrawPasses();
-    // NOTE: the console then calls slot 4 of the object at 0x010DDAD0 (not
-    // identified; presumably the thermal object shader class's pass end).
+    // The hot and cool objects glow on top of the tinted frame.
+    if (AglDrawBucket* thermalObjects = GetSceneBucket(kThermalVisionBucket))
+        thermalObjects->Draw();
     InvalidateRenderState();
 }
 

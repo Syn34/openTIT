@@ -331,7 +331,8 @@ const AglShaderVariant kThermalObjectVariants[] = {
     { "PostProc_ThermalObject_N", "PostProc_ThermalObject_N_SK", "PostProc_ThermalObject_N" },
 };
 const AglGlobalShaderParam kThermalObjectParams[] = {    // 0x00F67520
-    { "gps_vObjSpcEyePos", 0 }, { nullptr, 0 },
+    { "gps_vObjSpcEyePos", 0 }, { "gps_vNoiseUVParams", 1 }, { "gps_vNoiseParams", 2 },
+    { "gps_vScanLineParams", 3 }, { "gps_vParams", 4 },       { nullptr, 0 },
 };
 
 // The material class objects of the thermal vision pass draw with
