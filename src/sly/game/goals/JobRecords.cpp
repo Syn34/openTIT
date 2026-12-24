@@ -490,7 +490,7 @@ void JobManager::CollectHideoutCharacters(ape::ApeTArray<Episode::HideoutCharact
         if (state == kJobState_Locked)
             continue;
         for (const Episode::HideoutCharacter& character : candidate.characters) {
-            if (!character.field_0A || state == kJobState_Complete)
+            if (!character.jobComplete || state == kJobState_Complete)
                 out.PushBack(character);
         }
         return;
@@ -501,7 +501,7 @@ void JobManager::CollectHideoutCharacters(ape::ApeTArray<Episode::HideoutCharact
 uint32_t RunningLevelJobValue()
 {
     const PlayerProgress& progress = CurrentProgress();
-    const uint32_t profileValue = progress.field_A0 ? progress.field_A0 : g_gameEpisodeDefaultDisguise.Get();
+    const uint32_t profileValue = progress.disguiseDef ? progress.disguiseDef : g_gameEpisodeDefaultDisguise.Get();
     uint32_t value = 0;
     if (!CurrentLevelJobValue(&value))
         return profileValue;
@@ -512,7 +512,7 @@ uint32_t RunningLevelJobValue()
     if (!job)
         return profileValue;
     if (progress.episodes[job->episode].flags & 0x20)
-        return job->field_32C;
+        return job->disguiseDef;
     return 0;
 }
 

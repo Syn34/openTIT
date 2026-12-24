@@ -507,7 +507,7 @@ void GoalEntityChild::CollectMarkers(GoalMarkerList* list)
             GoalAddEntityMarker(list, link.parent, link.offset, 1, 0,
                                 ((link.options >> 3) & 0x1E000000u) | ((link.options >> 2) & 0x01000000u) |
                                     GoalMarkerBits(*this) | (1u << 21))
-                .field_7C = 1.0f;
+                .radarPathWidth = 1.0f;
 }
 
 // @func 0x0032F8CC GoalEntityChild::Update

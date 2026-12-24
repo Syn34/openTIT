@@ -78,7 +78,7 @@ struct PlayerProgress {
     uint16_t maskBits[kEpisodeSlots] = {};    // +0x064 one bit per mask (Job::maskSlot)
     uint16_t jobBits[kEpisodeSlots] = {};     // +0x07C one bit per treasure (Job::bitGroup)
     uint8_t entityBits[kEpisodeSlots] = {};   // +0x094 per episode: entities of the index table found
-    uint32_t field_A0 = 0;           // +0x0A0 value of the running job (job +0x32C)
+    uint32_t disguiseDef = 0;        // +0x0A0 value of the running job (job +0x32C)
     static constexpr int kAbilityPromptSlots = 107;   // entity::kAbilityCount
     // +0x0A4 how often each ability's HUD prompt has been shown (one byte per
     // ability; Character::UpdateAbilityPrompts stops at the ability's limit).
@@ -147,7 +147,7 @@ struct PlayerProgress {
 };
 // The save system copies the record as a block of this size.
 static_assert(sizeof(PlayerProgress) == 0xFD8);
-static_assert(offsetof(PlayerProgress, coins) == 0x20 && offsetof(PlayerProgress, field_A0) == 0xA0 &&
+static_assert(offsetof(PlayerProgress, coins) == 0x20 && offsetof(PlayerProgress, disguiseDef) == 0xA0 &&
               offsetof(PlayerProgress, caneDamageType) == 0x124 && offsetof(PlayerProgress, notifyBits) == 0x15C &&
               offsetof(PlayerProgress, jobStates) == 0x1D0 && offsetof(PlayerProgress, unlocks) == 0xD60 &&
               offsetof(PlayerProgress, extraStates) == 0xFC0);
@@ -184,8 +184,8 @@ struct Job {
     uint32_t levelHub = 0;           // +0x2E4
     uint32_t nameHash = 0;           // +0x2E8 (attribute "levelHideout")
     uint32_t levels[16] = {};        // +0x2EC <Level name=...> children
-    uint32_t field_32C = 0;          // +0x32C
-    float field_330 = -1.0f;         // +0x330 NOTE: attribute 0x74BC9C7B
+    uint32_t disguiseDef = 0;        // +0x32C
+    float hintChance = -1.0f;        // +0x330 NOTE: attribute "HintChance"
     uint8_t levelCount = 0;          // +0x334
     uint8_t numBottles = 0;          // +0x335
     uint8_t episode = 0;             // +0x336 own index (the progress record's episode slot)
@@ -251,10 +251,10 @@ struct Episode {
     // A <HideoutCharacter> entry (0xC bytes, 0xB copied).
     struct HideoutCharacter {
         uint32_t name = 0;
-        uint32_t field_04 = 0;       // NOTE: attribute "OriginalName"
+        uint32_t originalName = 0;   // NOTE: attribute "OriginalName"
         bool selectable = true;
         bool field_09 = false;       // NOTE: attribute 0xABB46BE6
-        bool field_0A = false;       // NOTE: attribute 0xB15553D6
+        bool jobComplete = false;    // NOTE: attribute "JobComplete"
     };
     struct ScriptPath {
         char path[0x81];
@@ -283,9 +283,9 @@ struct Episode {
     uint32_t field_1DC = 0;          // +0x1DC NOTE: attribute 0xC9F8B7B3
     uint32_t field_1E0 = 0;          // +0x1E0 NOTE: attribute 0xA3A3941F
     uint32_t field_1E4 = 0;          // +0x1E4 NOTE: attribute 0x41299858
-    uint32_t field_1E8 = ape::NameHash("SlyMarker");  // +0x1E8 NOTE: attribute 0x6E6EDD6B
+    uint32_t markerDef = ape::NameHash("SlyMarker");  // +0x1E8 NOTE: attribute "MarkerDef"
     uint32_t associatedDef = 0;      // +0x1EC
-    float field_1F0 = -1.0f;         // +0x1F0 NOTE: attribute 0x74BC9C7B
+    float hintChance = -1.0f;        // +0x1F0 NOTE: attribute "HintChance"
     uint8_t episode = 0;             // +0x1F4 index of its 0x35C-byte record
     uint8_t order = 0;               // +0x1F5 stage it belongs to
     uint8_t index = 0;               // +0x1F6 PlayerProgress::jobStates slot
@@ -825,8 +825,8 @@ struct Unlockable {
 // runs "Default_Init"/"Default_Shutdown" of the subtitle GUI on them).
 // NOTE: the element and attribute names are not known.
 struct MovieEntry {
-    int32_t field_00 = 0;            // NOTE: attribute 0xBF873E4B; first frame of the subtitle
-    int32_t field_04 = 0;            // NOTE: attribute 0x95E16172; last frame of the subtitle
+    int32_t startFrame = 0;          // NOTE: attribute "startFrame"; first frame of the subtitle
+    int32_t endFrame = 0;            // NOTE: attribute "EndFrame"; last frame of the subtitle
     char text[0x20] = {};            // +0x08
 };
 ape::ApeTSortedMap<MovieEntry*>& MovieEntries();     // 0x010681E4

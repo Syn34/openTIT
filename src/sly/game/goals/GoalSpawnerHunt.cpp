@@ -349,7 +349,7 @@ void GoalSpawnerHunt::CollectMarkers(GoalMarkerList* list)
         marker.kind = 1;
         marker.field_28 = field_A4C;
         marker.flags78 = 0x80000000u | (field_A60 ? 0x04000000u : 0u);
-        marker.field_7C = 1.0f;
+        marker.radarPathWidth = 1.0f;
         list->markers.PushBack(marker);
     }
 }

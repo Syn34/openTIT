@@ -181,7 +181,7 @@ bool HudCostumeWheel::ItemAvailable(uint32_t item) const
     game::JobManager* jobs = game::GetJobManager();
     if (!jobs->currentJob || CostumeChoiceFree())
         return jobs->IsJobValueFlagged(item);
-    return jobs->currentJob->field_32C == item && jobs->IsJobValueFlagged(item);
+    return jobs->currentJob->disguiseDef == item && jobs->IsJobValueFlagged(item);
 }
 
 void HudCostumeWheel::PlayWheelState(uint32_t state, bool loop)

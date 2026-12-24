@@ -202,7 +202,7 @@ struct GoalMarker {
     // +0x78: photo options 0-5 in bits 28-23; bits 23/22 of an entity marker
     // are the goal's field_8B4 / field_8B5, bit 31 marks a used record.
     uint32_t flags78 = 0;
-    float field_7C = 0.0f;          // +0x7C radar path width
+    float radarPathWidth = 0.0f;    // +0x7C width of the path drawn on the radar
 };
 
 // List the markers are collected into (0x0075EBFC appends).
@@ -291,7 +291,7 @@ public:
     virtual bool GetTarget(struct GoalTarget* out);
     // slot 17 (+0x44)
     // @func 0x00769A9C Goal::Field8A0
-    virtual uint32_t Field8A0() { return field_8A0; }
+    virtual uint32_t Field8A0() { return guidanceSplineMover; }
     // slot 18 (+0x48)
     // @func 0x00769AA4 Goal::CollectAllMarkers
     virtual void CollectAllMarkers(struct GoalMarkerList* list) { CollectMarkers(list); }
@@ -300,7 +300,7 @@ public:
     virtual uint32_t Field8F4(int i) { return field_8F4[i]; }
     // slot 20 (+0x50)
     // @func 0x00769AF8 Goal::Field960
-    virtual uint32_t Field960() const { return field_960; }
+    virtual uint32_t Field960() const { return associatedLevel; }
     // slot 21 (+0x54): text of the current cycle entry and its fade value.
     virtual const char* CurrentCycleText(float* fade);
     // slot 22 (+0x58)
@@ -358,7 +358,7 @@ public:
     char field_49C[0x400] = {};         // +0x49C NOTE: second text of the description; unused here
     bool showDescription = false;       // +0x99C NOTE: a group shows its active child's description
     uint32_t targetName = 0;            // +0x89C
-    uint32_t field_8A0 = 0;             // +0x8A0
+    uint32_t guidanceSplineMover = 0;   // +0x8A0
     uint32_t progressName = 0;          // +0x8A4 GoalProgress::name of a group
     int32_t progressBase = 0;           // +0x8A8 count added to a group's progress
     uint32_t hintScriptName = 0;        // +0x8AC anim script started while the goal is active
@@ -369,8 +369,8 @@ public:
     ape::ApeTArray<GoalHint>* hints = nullptr;         // +0x8E0
     uint32_t field_8E4[4] = {};         // +0x8E4
     uint32_t field_8F4[27] = {};        // +0x8F4
-    uint32_t field_960 = 0;             // +0x960
-    uint32_t field_964 = 0;             // +0x964
+    uint32_t associatedLevel = 0;       // +0x960
+    uint32_t associatedDef = 0;         // +0x964
     uint32_t field_968 = 0;             // +0x968
     bool field_96C = false;             // +0x96C
     bool completesParent = false;       // +0x8B6 a completed child completes its group
@@ -409,7 +409,7 @@ struct GoalDesc {
     const char* description = nullptr;  // +0x14
     const char* text2 = nullptr;        // +0x18 NOTE: second text; purpose unknown
     uint32_t targetName = 0;            // +0x1C
-    uint32_t field_20 = 0;              // +0x20 -> Goal::field_8A0
+    uint32_t guidanceSplineMover = 0;   // +0x20 -> Goal::guidanceSplineMover
     uint32_t progressName = 0;          // +0x24
     int32_t progressBase = 0;           // +0x28
     uint32_t hintScriptName = 0;        // +0x2C
@@ -421,8 +421,8 @@ struct GoalDesc {
     ape::ApeTArray<GoalHint>* hints = nullptr;    // +0x5C (copied)
     uint32_t field_60[4] = {};          // +0x60 -> Goal::field_8E4
     uint32_t field_70[27] = {};         // +0x70 -> Goal::field_8F4
-    uint32_t field_DC = 0;              // +0xDC -> Goal::field_960
-    uint32_t field_E0 = 0;              // +0xE0 -> Goal::field_964
+    uint32_t associatedLevel = 0;       // +0xDC -> Goal::associatedLevel
+    uint32_t associatedDef = 0;         // +0xE0 -> Goal::associatedDef
     uint32_t field_E4 = 0;              // +0xE4 -> Goal::field_968
     bool field_E8 = false;              // +0xE8 -> Goal::field_96C
     uint32_t checkpoints[9] = {};       // +0xEC

@@ -438,7 +438,7 @@ uint32_t GoalGroup::Field8A0()
         if (uint32_t value = child->Field8A0())
             return value;
     }
-    return field_8A0;
+    return guidanceSplineMover;
 }
 
 // @func 0x00327F78 GoalGroup::CollectAllMarkers

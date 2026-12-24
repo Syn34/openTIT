@@ -163,7 +163,7 @@ RadarComponent::RadarComponent(const RadarComponentDesc* desc)
     jobTriggers.Init(16, nullptr, false);
     for (goals::GoalMarker& marker : markers) {
         marker.flags78 = (marker.flags78 & kMarker_KeptBits) | kMarker_DefaultFlags;
-        marker.field_7C = 1.0f;
+        marker.radarPathWidth = 1.0f;
     }
     activateSound = audio::CreateSoundName(kSound_Activate, kSoundBank_Activate);
     ignoreEntities = desc->ignoreEntities != 0;
@@ -976,7 +976,7 @@ RadarPath::RadarPath(const goals::GoalMarker& marker, entity::Entity* guideEntit
       targetPosition{marker.position[0], marker.position[1], marker.position[2], 0.0f},
       point(marker.point),
       guide(guideEntity),
-      width(marker.field_7C)
+      width(marker.radarPathWidth)
 {
     pieces.Init(8, nullptr, false);
     const uint32_t m = marker.flags78;
@@ -1212,7 +1212,7 @@ void RadarComponent::CollectSafeMarker(goals::GoalMarkerList* list)
     marker.position[1] = g_radarSafeMarkerYOffset;
     marker.field_28 = RadarSafeMarkerDef();
     marker.flags78 = (marker.flags78 & kMarker_KeptBits) | kMarker_Safe;
-    marker.field_7C = 1.0f;
+    marker.radarPathWidth = 1.0f;
     list->markers.PushBack(marker);
 }
 
@@ -1236,7 +1236,7 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
             marker.entity = trigger;
             marker.field_28 = trigger->GetJobField1E8();
             marker.flags78 = kMarkerDefault | kMarkerJobTrigger | (trigger->Flag1B5() ? kMarkerOpt26 : 0u);
-            marker.field_7C = 1.0f;
+            marker.radarPathWidth = 1.0f;
             list->markers.PushBack(marker);
             goalWantsPath = trigger->Flag1B4();
         }
@@ -1255,7 +1255,7 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
     marker.flags78 = kMarkerHideout | kMarkerOpt26;
     if (flag922_1)
         marker.flags78 |= kMarkerDefault | kMarkerOpt28 | kMarkerOpt23;
-    marker.field_7C = 1.0f;
+    marker.radarPathWidth = 1.0f;
     list->markers.PushBack(marker);
 }
 

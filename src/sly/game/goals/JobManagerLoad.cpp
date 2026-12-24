@@ -104,9 +104,9 @@ void LoadJob(Episode& job, XmlElement* element)
     CopyString(element, "movieOnJobComplete", job.movieOnJobComplete, 0x80);
     if (const char* abbrev = element->GetString("abbrev"); abbrev && *abbrev)
         ape::StrCopyBounded(job.abbrev, abbrev, sizeof(job.abbrev));
-    element->GetHash(ape::NameHash("MarkerDef"), &job.field_1E8, job.field_1E8);
+    element->GetHash(ape::NameHash("MarkerDef"), &job.markerDef, job.markerDef);
     element->GetHash(kAttr_AssociatedDef, &job.associatedDef, job.associatedDef);
-    element->GetFloat(ape::NameHash("HintChance"), &job.field_1F0, job.field_1F0);
+    element->GetFloat(ape::NameHash("HintChance"), &job.hintChance, job.hintChance);
 
     int32_t unlockGroup = -1;
     element->GetInt(kAttr_UnlockGroup, &unlockGroup, -1);
@@ -151,10 +151,10 @@ void LoadJob(Episode& job, XmlElement* element)
         Episode::HideoutCharacter entry;
         if (character->GetHash(kAttr_Name, &entry.name, 0) != 0)
             continue;
-        character->GetHash(ape::NameHash("OriginalName"), &entry.field_04, 0);
+        character->GetHash(ape::NameHash("OriginalName"), &entry.originalName, 0);
         character->GetBool(kAttr_Selectable, &entry.selectable, true);
         character->GetBool(0xABB46BE6u, &entry.field_09, false);
-        character->GetBool(ape::NameHash("JobComplete"), &entry.field_0A, false);
+        character->GetBool(ape::NameHash("JobComplete"), &entry.jobComplete, false);
         job.characters.PushBack(entry);
     }
 }
@@ -216,8 +216,8 @@ void JobManager::LoadEpisode(const char* path, uint8_t* bottleSlot, uint8_t* mas
     root->GetHash(0x41299858u, &episode.field_2E0, 0);
     root->GetHash(kAttr_LevelHub, &episode.levelHub, 0);
     root->GetHash(kAttr_LevelHideout, &episode.nameHash, 0);
-    root->GetHash(ape::NameHash("DisguiseDef"), &episode.field_32C, 0);
-    root->GetFloat(ape::NameHash("HintChance"), &episode.field_330, 0.0f);
+    root->GetHash(ape::NameHash("DisguiseDef"), &episode.disguiseDef, 0);
+    root->GetFloat(ape::NameHash("HintChance"), &episode.hintChance, 0.0f);
 
     int32_t bottles = g_defaultBottleCount;
     root->GetInt(kAttr_NumBottles, &bottles, g_defaultBottleCount);
@@ -332,8 +332,8 @@ void JobManager::Load(const char* path)
             auto* entry = new MovieEntry();
             if (const char* text = child->GetString(kAttr_Text))
                 ape::StrNCopy(entry->text, text, 0x1F);
-            child->GetInt(ape::NameHash("startFrame"), &entry->field_00, 0);
-            child->GetInt(ape::NameHash("EndFrame"), &entry->field_04, 0);
+            child->GetInt(ape::NameHash("startFrame"), &entry->startFrame, 0);
+            child->GetInt(ape::NameHash("EndFrame"), &entry->endFrame, 0);
             g_movieEntries.Add(key, entry);
         } else if (type == kHash_MovieUnlockable) {
             uint32_t key = 0;
@@ -808,7 +808,7 @@ void JobManager::StartLevelGoals()
 // @func 0x002DFFDC JobManager::SetRunningJobValue
 void JobManager::SetRunningJobValue(uint32_t value) const
 {
-    CurrentProgress().field_A0 = value;
+    CurrentProgress().disguiseDef = value;
 }
 
 // @func 0x002DDC5C JobManager::CountCollectedMasks

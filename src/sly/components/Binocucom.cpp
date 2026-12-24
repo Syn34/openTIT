@@ -2099,7 +2099,7 @@ void BinocucomComponent::SelectPhotoTarget()
         // (0x01164CA4) and the position from a zero vector (0x01164B40).
         goals::GoalMarker none;
         none.flags78 = 0x80000000u;
-        none.field_7C = 1.0f;
+        none.radarPathWidth = 1.0f;
         copyMarker(nearestMarker, none);
     }
 }
@@ -2690,7 +2690,7 @@ void BinocucomComponent::FinishPhoto()
     auto resetMarker = [](goals::GoalMarker& marker) {
         goals::GoalMarker none;
         none.flags78 = 0x80000000u;
-        none.field_7C = 1.0f;
+        none.radarPathWidth = 1.0f;
         CopyPhotoMarker(marker, none);
     };
     resetMarker(photoMarker);

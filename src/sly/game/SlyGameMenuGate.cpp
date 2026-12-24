@@ -172,7 +172,7 @@ void SlyGame::UpdateItemWheelPage(float dt)
         const uint32_t current = game::RunningLevelJobValue();
         const uint32_t chosen = wheel->CurrentItem();
         game::Job* running = jobs->currentJob;
-        if (current != chosen && (!running || current != running->field_32C)) {
+        if (current != chosen && (!running || current != running->disguiseDef)) {
             if (!character) {
                 if (game::CancelStreamGroup(current))
                     PhysicsMemoryGarbageCollect();

@@ -328,7 +328,7 @@ void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected
         const uint32_t name = ape::HashNameNoCase(config.field_04);
         bool isOffered = false;
         for (const auto& character : offered) {
-            const uint32_t offeredName = midJob && character.field_04 ? character.field_04 : character.name;
+            const uint32_t offeredName = midJob && character.originalName ? character.originalName : character.name;
             if (offeredName == name) {
                 isOffered = true;
                 break;

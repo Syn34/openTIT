@@ -108,7 +108,7 @@ Goal::Goal(const GoalDesc* desc)
     flags = desc->flags;
     initialFlags = desc->flags;
     targetName = desc->targetName;
-    field_8A0 = desc->field_20;
+    guidanceSplineMover = desc->guidanceSplineMover;
     progressName = desc->progressName;
     progressBase = desc->progressBase;
     hintScriptName = desc->hintScriptName;
@@ -120,8 +120,8 @@ Goal::Goal(const GoalDesc* desc)
     for (GoalScriptCursor& cursor : scripts)
         cursor = GoalScriptCursor();
 
-    field_960 = desc->field_DC;
-    field_964 = desc->field_E0;
+    associatedLevel = desc->associatedLevel;
+    associatedDef = desc->associatedDef;
     field_968 = desc->field_E4;
     field_96C = desc->field_E8;
     index = desc->index;

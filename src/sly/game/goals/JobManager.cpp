@@ -298,7 +298,7 @@ void JobManager::SetCurrentEpisodeFlag(bool on)
     PlayerProgress& progress = CurrentProgress();
     uint16_t& flags = progress.episodes[currentJob->episode].flags;
     flags = on ? static_cast<uint16_t>(flags | 0x20u) : static_cast<uint16_t>(flags & ~0x20u);
-    progress.field_A0 = currentJob->field_32C;
+    progress.disguiseDef = currentJob->disguiseDef;
 }
 
 // @func 0x002E2A98 JobManager::CountFlaggedJobs
@@ -307,7 +307,7 @@ int JobManager::CountFlaggedJobs() const
     const PlayerProgress& progress = CurrentProgress();
     int count = 0;
     for (uint32_t i = 0; i < jobCount; ++i) {
-        if ((progress.episodes[jobs[i].episode].flags & 0x20u) && jobs[i].field_32C != 0)
+        if ((progress.episodes[jobs[i].episode].flags & 0x20u) && jobs[i].disguiseDef != 0)
             ++count;
     }
     return count;
@@ -434,7 +434,7 @@ bool JobManager::IsJobValueFlagged(uint32_t value) const
     if (CurrentLevelJobValue(&levelValue) && levelValue == value)
         return true;
     for (uint32_t i = 0; i < jobCount; ++i) {
-        if (jobs[i].field_32C == value)
+        if (jobs[i].disguiseDef == value)
             return (progress.episodes[jobs[i].episode].flags & 0x20u) != 0;
     }
     return false;
@@ -754,7 +754,7 @@ void JobManager::SelectGoal(Goal* goal, bool keepPlayers, bool requestLevel)
             break;
         PlacePlayerForGoal(goal);
         if (!(goal->flags & kGoalFlag_HasAssociatedPlayer)) {
-            uint32_t character = goal->field_964;
+            uint32_t character = goal->associatedDef;
             if (character == 0 && instance)
                 character = instance->associatedDef;
             entity::Entity* player = PlayerEntity();
@@ -846,7 +846,7 @@ void JobManager::ApplyJobStart(Episode* job)
             flags |= 0x80;
         if (markRunning) {
             flags |= 0x20;
-            progress.field_A0 = episode.field_32C;
+            progress.disguiseDef = episode.disguiseDef;
         }
     }
 
@@ -860,7 +860,7 @@ void JobManager::ApplyJobStart(Episode* job)
         record.flags = job->field_1F7 == 0 ? static_cast<uint16_t>(record.flags | 0x20)
                                            : static_cast<uint16_t>(record.flags & ~0x20);
     if (record.flags & 0x20)
-        progress.field_A0 = episode.field_32C;
+        progress.disguiseDef = episode.disguiseDef;
     episode.UpdateJobStates();
 }
 
@@ -1224,7 +1224,7 @@ void JobManager::RespawnForGoal(Goal* goal, int player)
     entity::Entity* playerEntity = PlayerEntity();
     const uint32_t level = goal->Field960();
     if (level == 0 || level == RunningLevel()) {
-        const uint32_t character = goal->field_964;
+        const uint32_t character = goal->associatedDef;
         bool switched = false;
         if (character != 0 && playerEntity) {
             const uint32_t playerDef = playerEntity->def ? playerEntity->def->nameHash : 0;

@@ -398,7 +398,7 @@ bool JobTrigger::Release(bool immediate)
 
 uint32_t JobField1E8(const void* job)
 {
-    return static_cast<const game::Episode*>(job)->field_1E8;
+    return static_cast<const game::Episode*>(job)->markerDef;
 }
 
 // @func 0x00221068 JobTrigger::GetJob

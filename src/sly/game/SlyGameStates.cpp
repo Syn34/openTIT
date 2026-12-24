@@ -484,10 +484,10 @@ uint32_t StartCharacterFor(SlyGame& game, uint32_t index, uint32_t current)
         return ape::HashNameNoCase(listed);
 
     const bool checkpointCharacter = goal && (goal->flags & 0x20);
-    const bool goalCharacter = goal && !checkpointCharacter && goal->field_964 != 0;
+    const bool goalCharacter = goal && !checkpointCharacter && goal->associatedDef != 0;
     const bool jobCharacter = !checkpointCharacter && !goalCharacter && job && job->associatedDef != 0;
     if (goalCharacter || jobCharacter)
-        return (goal && goal->field_964) ? goal->field_964 : job->associatedDef;
+        return (goal && goal->associatedDef) ? goal->associatedDef : job->associatedDef;
     if (checkpointCharacter)
         return goal->Checkpoint(0);
     if (game.pendingLevelName[0])
@@ -1168,11 +1168,11 @@ void UpdateModalBox(SlyGame& game)
     if (data->movie && data->subtitle && data->subtitleGui) {
         const uint32_t frame = GuiMovieFrame(data->movie);
         if (!(data->flags & 0x10000000u)) {
-            if (uint32_t(data->subtitle->field_00) <= frame) {
+            if (uint32_t(data->subtitle->startFrame) <= frame) {
                 ape::PlayGuiScript("Default_Init", data->subtitleGui, true, false);
                 data->flags |= 0x10000000u;
             }
-        } else if (uint32_t(data->subtitle->field_04) < frame) {
+        } else if (uint32_t(data->subtitle->endFrame) < frame) {
             ape::PlayGuiScript("Default_Shutdown", data->subtitleGui, true, false);
             data->subtitle = nullptr;
         }

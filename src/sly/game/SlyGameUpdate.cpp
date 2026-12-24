@@ -119,7 +119,7 @@ const char* LoadingScreenHintText()
         }
     }
     if (job && episode && job->field_1FA != 0) {
-        const float chance = job->field_1F0 < 0.0f ? episode->field_330 : job->field_1F0;
+        const float chance = job->hintChance < 0.0f ? episode->hintChance : job->hintChance;
         if (chance > 0.0f && ape::RandomUnit(rng) < chance) {
             const int index = ape::RandomInt(rng, 1, job->field_1FA);
             ape::StrPrintf(s_text, sizeof s_text, "$HINT_%s_%s_%03d", episode->abbrev, job->abbrev, index);

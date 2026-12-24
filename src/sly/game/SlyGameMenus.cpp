@@ -1960,8 +1960,8 @@ void SlyGame::EnterMainState(int state)
         game::JobManager* jobs = game::GetJobManager();
         const uint32_t jobValue = game::RunningLevelJobValue();
         game::LoadStreamGroupNow(jobValue);
-        if (jobs->currentJob && game::RunningLevelJobValue() != jobs->currentJob->field_32C)
-            game::StartStreamGroup(jobs->currentJob->field_32C);
+        if (jobs->currentJob && game::RunningLevelJobValue() != jobs->currentJob->disguiseDef)
+            game::StartStreamGroup(jobs->currentJob->disguiseDef);
     }
     game::ReleaseFxOcclusionRecords();
 

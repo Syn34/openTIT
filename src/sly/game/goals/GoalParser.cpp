@@ -464,7 +464,7 @@ Goal* ParseGoal(SlyGame* game, Job* job, XmlElement* xml, int32_t index)
     desc.text2 = xml->GetString("msgFail");
     xml->GetHash(kAttr_TargetName, &desc.targetName, 0);
     xml->GetBool(kAttr_TargetFlag, &desc.targetFlag, false);
-    xml->GetHash(kAttr_Field20, &desc.field_20, 0);
+    xml->GetHash(kAttr_Field20, &desc.guidanceSplineMover, 0);
     xml->GetHash(kAttr_CounterType, &desc.progressName, 0);
     xml->GetInt(kAttr_CounterOffset, &desc.progressBase, 0);
     xml->GetHash(kAttr_LifetimeScript, &desc.hintScriptName, 0);
@@ -486,8 +486,8 @@ Goal* ParseGoal(SlyGame* game, Job* job, XmlElement* xml, int32_t index)
     for (int i = 0; i < kCheckpointCount; ++i)
         ParseCheckpoint(xml, desc, i);
 
-    xml->GetHash(kAttr_AssociatedLevel, &desc.field_DC, 0);
-    xml->GetHash(kAttr_AssociatedDef, &desc.field_E0, 0);
+    xml->GetHash(kAttr_AssociatedLevel, &desc.associatedLevel, 0);
+    xml->GetHash(kAttr_AssociatedDef, &desc.associatedDef, 0);
     xml->GetBool(kAttr_FieldE8, &desc.field_E8, false);
     xml->GetBool(kAttr_ShowDescription, &desc.showDescription, true);
     if (const char* abbrev = xml->GetString("hintAbbrev")) {

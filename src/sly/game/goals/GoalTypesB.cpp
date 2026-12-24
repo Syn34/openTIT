@@ -329,7 +329,7 @@ void GoalInteraction::CollectMarkers(GoalMarkerList* list)
             GoalAddEntityMarker(list, owner, link.offset, 1, 0,
                                 ((link.options >> 2) & 0x1E000000u) | ((link.options >> 1) & 0x01000000u) |
                                     GoalMarkerBits(*this) | (1u << 21))
-                .field_7C = 1.0f;
+                .radarPathWidth = 1.0f;
     }
 }
 
@@ -738,7 +738,7 @@ void GoalScore::CollectMarkers(GoalMarkerList* list)
         if (entry.entity && !GoalEntityMarkerSuppressed(entry.entity))
             GoalAddEntityMarker(list, entry.entity, entry.offset, 1, entry.markerDef,
                                 ((entry.options >> 3) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
-                .field_7C = 1.0f;
+                .radarPathWidth = 1.0f;
 }
 
 // @func 0x0033FF5C GoalScore::SetStatus
@@ -925,7 +925,7 @@ void GoalBinocucomPhoto::BuildMarker(const Target& target, GoalMarker* marker) c
     marker->displayTime = target.displayTime;
     marker->flags74 = (marker->flags74 & 0x001FFFFFu) | (uint32_t(target.occluded ? 1 : 0) << 24) |
                       ((target.options >> 2) & 0x00E00000u);
-    marker->field_7C = target.distancePenalty;
+    marker->radarPathWidth = target.distancePenalty;
     marker->offset[0] = target.offset.x;
     marker->offset[1] = target.offset.y;
     marker->offset[2] = target.offset.z;
