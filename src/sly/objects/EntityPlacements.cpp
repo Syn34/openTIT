@@ -1262,6 +1262,9 @@ PhysicalInstanceDesc::PhysicalInstanceDesc(const char* instanceName, EntityDef* 
                            true, false, true, false, false, 0, 0xFF, 0)
 {
     typeBits[0] = (typeBits[0] & ~(1u << kType_Scripted)) | 1u;
+    const auto* physDef = static_cast<const entity::PhysicalEntityDef*>(ownerDef);
+    lifetime = physDef->field_C4;
+    speed = physDef->field_DC;
 }
 
 // @func 0x0017EAD4 TargetableAInstanceDesc::TargetableAInstanceDesc

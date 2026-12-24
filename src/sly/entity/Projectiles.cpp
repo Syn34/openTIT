@@ -110,7 +110,7 @@ bool EntityProjectileMine::Update(float dt)
     case 1: {
         // Straight at the target point, at the description's speed.
         age = 0.0f;
-        const float step = dt * field_268;
+        const float step = dt * flightSpeed;
         const ape::Vec3 toTarget{targetPoint.x - position.x, targetPoint.y - position.y,
                                  targetPoint.z - position.z, 0.0f};
         const float distance = std::sqrt(toTarget.x * toTarget.x + toTarget.y * toTarget.y +
@@ -165,7 +165,7 @@ bool EntityProjectileMine::Update(float dt)
         }
         // Speed and turn rate ease in with the two tweens.
         tween_284.Update(dt);
-        const float speed = mineDef->field_1A4 > 0.0f ? tween_284.value : field_268;
+        const float speed = mineDef->field_1A4 > 0.0f ? tween_284.value : flightSpeed;
         tween_2A8.Update(dt);
         const float turnRate = tween_2A8.value;   // degrees per update
 
@@ -237,7 +237,7 @@ void EntityProjectileMine::AcquireTarget()
     }
     SetTimeScale(kTimeScale_Chase, true);
     tween_284.from = 0.0f;
-    tween_284.to = field_268;
+    tween_284.to = flightSpeed;
     tween_284.elapsed = 0.0f;
     tween_284.SetDuration(mineDef->field_1A4);
     tween_2A8.from = mineDef->field_1A8;

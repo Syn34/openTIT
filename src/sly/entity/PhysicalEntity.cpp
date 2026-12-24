@@ -167,7 +167,7 @@ void PhysicalEntity::UpdateHoming(float dt)
         } else {
             camera::RotateTowards(maxTurn, heading, velocity, toTarget);
         }
-        SetVelocity({heading.x * field_268, heading.y * field_268, heading.z * field_268, 0.0f});
+        SetVelocity({heading.x * flightSpeed, heading.y * flightSpeed, heading.z * flightSpeed, 0.0f});
         return;
     }
     if (d->defFlags & PhysicalEntityDef::kDefFlag_KeepTarget)
@@ -918,7 +918,7 @@ ape::Vec3 PhysicalEntity::SteeringForce()
     }
     const ape::Vec3 v = GetVelocity();
     const float speedSq = v.x * v.x + v.y * v.y + v.z * v.z;
-    const float shortfall = field_268 - std::sqrt(speedSq);
+    const float shortfall = flightSpeed - std::sqrt(speedSq);
     if (shortfall > 0.0f) {
         const float push = d->field_128 * shortfall * (body ? RigidBodyMass(body) : 0.0f);
         const ape::Vec3 velocity = GetVelocity();
@@ -1244,7 +1244,7 @@ constexpr uint32_t kTypeBit_Physical = 13;   // entities spawned from physical e
 // spin, fired by `owner` in collision group `group`. It gets `target`, and
 // then aims at the frame `aim` (when given; the carried marker shows it)
 // or at the target, and is launched. With `keepSpeed` the speed is kept in
-// field_268. Null when the definition spawned nothing physical.
+// flightSpeed. Null when the definition spawned nothing physical.
 Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::Matrix34& transform,
                         const ape::Vec3& direction, uint32_t group, Entity* target, const ape::Matrix34* aim,
                         bool keepSpeed)
@@ -1281,7 +1281,7 @@ Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::M
             projectile->carried->SetTransform(projectile->carriedTransform);
     }
     if (keepSpeed)
-        projectile->field_268 = speed;
+        projectile->flightSpeed = speed;
     projectile->launchPoint = transform.translation;
     projectile->OnLaunched();
     return projectile;

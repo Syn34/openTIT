@@ -165,8 +165,8 @@ struct PhysicalInstanceDesc : ScriptedInstanceDesc {
     PhysicalInstanceDesc(const char* instanceName, EntityDef* ownerDef);
     PhysicalSettings settings;          // 0xD0
     entity::Entity* owner = nullptr;    // 0xF4 PhysicalEntityPlacement::owner
-    float lifetime = 0.0f;              // 0xF8 seconds (0: unlimited) NOTE: not written by the plain spawn
-    float field_FC = 0.0f;              // 0xFC NOTE: not written by the plain spawn
+    float lifetime = 0.0f;              // 0xF8 seconds, the definition's LifetimeMax (0 or less: unlimited)
+    float speed = 0.0f;                 // 0xFC the definition's SpawnSpeed
 };
 
 // Rigid props and the Bentley alter ego hand one word to +0xC8.

@@ -35,7 +35,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
     carriedTransform = ape::world::kWorldIdentity;
     field_220 = desc.renderId;
     lifetime = desc.lifetime;
-    field_268 = desc.field_FC;
+    flightSpeed = desc.speed;
     field_270 &= 0x3FFFF;
 
     const PhysicalEntityDef* physDef = Def();

@@ -297,7 +297,7 @@ public:
     uint32_t ignoredTypeBit = 0;             // 0x25C entities of this type bit are passed through (0: none)
     float fuseTime = 0.0f;                   // 0x260 proximity fuse running time (0: not armed)
     float lifetime = 0.0f;                   // 0x264 description +0xF8; 0: unlimited
-    float field_268 = 0.0f;                  // 0x268 description +0xFC
+    float flightSpeed = 0.0f;                // 0x268 speed that steered shots and mines hold
     // 0x270 PhysFlags270 (bit 20 cleared on construction; the top byte
     // makes contacts ignored).
     uint32_t field_270 = 0;
