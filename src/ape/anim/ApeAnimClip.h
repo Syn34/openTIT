@@ -116,7 +116,7 @@ struct AnimClipEvent {
     int32_t intValue;          // +0x0C attribute 0x1EAA8FE1
     uint32_t hashValue;        // +0x10 attribute "AnimMsg"
     float floatValue;          // +0x14 attribute 0x27819325
-    bool field_18;             // +0x18 attribute 0x0D17F9B7
+    bool fireOnce;             // +0x18 attribute "FireOnce"
     bool field_19;             // +0x19 always 1
     int32_t trigger;           // +0x1C the last trigger attribute present
     uint32_t animHash;         // +0x20 "AnimName"

@@ -6324,7 +6324,7 @@ bool Character::HandleState3(const StateMessage& msg)
             SwingContactPush(contact);
             physics::SplineSurface surface;
             physics::ReadSplineSurface(spline, &surface);
-            data->surfaceVar = surface.field_01;
+            data->surfaceVar = surface.surface;
             uint16_t flags = uint16_t(data->flags & ~(kPole_Ice | kSidle_ForwardOnly));
             if (surface.flags & physics::SplineSurface::kFlag_00011A6B)   // "Ice"
                 flags |= kPole_Ice;

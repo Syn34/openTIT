@@ -570,7 +570,7 @@ void CharacterGroundSurface(Entity* entity, uint8_t* surface)
         return;
     physics::SplineSurface props;
     physics::ReadSplineSurface(spline, &props);
-    *surface = props.field_01;
+    *surface = props.surface;
 }
 bool SplineBlocksRespawn(ape::world::ApeSplineInstance* spline)
 {

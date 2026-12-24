@@ -401,7 +401,7 @@ void WheeledVehicle::CreateEffectInstances(ape::ApeTArray<PartEffect>& out,
     for (const WheeledVehicleEffectDesc& desc : descs) {
         PartEffect effect;
         effect.desc = &desc;
-        ape::world::ApeDef* source = *ape::world::GetDefMap(ape::world::kObjType_EmitterDef).Find(desc.field_20);
+        ape::world::ApeDef* source = *ape::world::GetDefMap(ape::world::kObjType_EmitterDef).Find(desc.emitterDef);
         if (source) {
             ape::world::ApeEmitterInstance* emitter = ape::world::CreateEmitterInstance(source, true);
             ape::world::ApeDef* own = emitter->GetDef();
@@ -531,7 +531,7 @@ void WheeledVehicle::StartScripts()
         collisionScript = library->FindScript(s.collisionScript);
         script2FC = library->FindScript(s.script5F0);
     }
-    timer3E0 = s.field_5F4;
+    timer3E0 = s.minTimeInterval;
     contactEffectTimer = s.contactEffectInterval;
 }
 
@@ -1068,14 +1068,14 @@ void WheeledVehicle::ChangeDefinition(WheeledVehicleDef* newDef)
         SkinSetValue4D8(skin, collisionGroup);
     }
     const WheeledVehicleSoundsDesc& sounds = s.sounds;
-    engineSound = audio::CreateSoundName(sounds.hashes24[0], sounds.field_00);
-    sound394 = audio::CreateSoundName(sounds.hashes24[1], sounds.field_00);
-    impactSound = audio::CreateSoundName(sounds.hashes24[2], sounds.field_00);
-    sounds39C[0] = audio::CreateSoundName(sounds.hashes24[3], sounds.field_00);
-    sounds39C[1] = audio::CreateSoundName(sounds.hashes24[4], sounds.field_00);
+    engineSound = audio::CreateSoundName(sounds.hashes24[0], sounds.soundBank);
+    sound394 = audio::CreateSoundName(sounds.hashes24[1], sounds.soundBank);
+    impactSound = audio::CreateSoundName(sounds.hashes24[2], sounds.soundBank);
+    sounds39C[0] = audio::CreateSoundName(sounds.hashes24[3], sounds.soundBank);
+    sounds39C[1] = audio::CreateSoundName(sounds.hashes24[4], sounds.soundBank);
     const uint32_t bandSounds[4] = {sounds.field_04, sounds.field_0C, sounds.field_14, sounds.field_1C};
     for (int i = 0; i < 4; ++i)
-        sounds384[i] = audio::CreateSoundName(bandSounds[i], sounds.field_00);
+        sounds384[i] = audio::CreateSoundName(bandSounds[i], sounds.soundBank);
     StartScripts();
     CreateTriggerProxy();
     if (vehicle)
@@ -1319,7 +1319,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             break;
         case kElem_5F0:
             child->GetHash(kAttr_Script, &s.script5F0, s.script5F0);
-            ReadFloat(child, ape::NameHash("MinTimeInterval"), s.field_5F4);
+            ReadFloat(child, ape::NameHash("MinTimeInterval"), s.minTimeInterval);
             break;
         case kElem_Reorient:
             child->GetBool(ape::NameHash("EnableAuto"), &s.reorient, s.reorient);
@@ -1420,9 +1420,9 @@ void WheeledVehicleDef::ResolvePhysicsTemplates(uint32_t collisionGroup)
             ChassisBodyInfo info;
             info.filterInfo = (collisionGroup << 16) | kLayer_Chassis;
             info.mass = chassis.chassisMass;
-            info.friction = chassis.field_68;
-            info.restitution = chassis.field_80;
-            info.centerOfMass = chassis.field_70;
+            info.friction = chassis.chassisFriction;
+            info.restitution = chassis.chassisRestitution;
+            info.centerOfMass = chassis.chassisCenterOfMass;
             settings.bodyTemplate = CreateChassisBody(source, info);
         }
     }
@@ -1543,7 +1543,7 @@ WheeledVehicle::WheeledVehicle(const VehicleInstanceDesc& desc)
             vehicle = new RaycastVehicle(chassisBody);
             // Engine field_58 caps the chassis at the top speed (mph).
             const WheeledVehicleEngineDesc& engine = def->settings.engine;
-            if (engine.field_58)
+            if (engine.setMaxLinearVelocity)
                 BodySetMaxLinearSpeed(chassisBody, engine.field_34[0] * 0.44704f);
             CreateVehicleComponents(*vehicle);
             BodySetTransform(chassisBody, transform);
@@ -1578,14 +1578,14 @@ WheeledVehicle::WheeledVehicle(const VehicleInstanceDesc& desc)
     }
 
     const WheeledVehicleSoundsDesc& sounds = def->settings.sounds;
-    engineSound = audio::CreateSoundName(sounds.hashes24[0], sounds.field_00);
-    sound394 = audio::CreateSoundName(sounds.hashes24[1], sounds.field_00);
-    impactSound = audio::CreateSoundName(sounds.hashes24[2], sounds.field_00);
-    sounds39C[0] = audio::CreateSoundName(sounds.hashes24[3], sounds.field_00);
-    sounds39C[1] = audio::CreateSoundName(sounds.hashes24[4], sounds.field_00);
+    engineSound = audio::CreateSoundName(sounds.hashes24[0], sounds.soundBank);
+    sound394 = audio::CreateSoundName(sounds.hashes24[1], sounds.soundBank);
+    impactSound = audio::CreateSoundName(sounds.hashes24[2], sounds.soundBank);
+    sounds39C[0] = audio::CreateSoundName(sounds.hashes24[3], sounds.soundBank);
+    sounds39C[1] = audio::CreateSoundName(sounds.hashes24[4], sounds.soundBank);
     const uint32_t bandSounds[4] = {sounds.field_04, sounds.field_0C, sounds.field_14, sounds.field_1C};
     for (int i = 0; i < 4; ++i)
-        sounds384[i] = audio::CreateSoundName(bandSounds[i], sounds.field_00);
+        sounds384[i] = audio::CreateSoundName(bandSounds[i], sounds.soundBank);
 
     CreateTriggerProxy();
     // NOTE: the power meter recharges at the engine block's fifth float.
@@ -1928,7 +1928,7 @@ void WheeledVehicle::UpdateChassisTuning(VehicleKitData& data) const
 // @func 0x0023BCA0 WheeledVehicle::SpawnScript2FC
 void WheeledVehicle::SpawnScript2FC()
 {
-    if (timer3E0 < wheeledDef->settings.field_5F4)
+    if (timer3E0 < wheeledDef->settings.minTimeInterval)
         return;
     if (script2FC)
         RunOneShot(NewBoundInstance(this, script2FC));
@@ -2002,7 +2002,7 @@ void WheeledVehicle::UpdateEngine(VehicleEngine& engine, float dt) const
 
     // field_58: the speed limit eases down to the top speed at a rate
     // given by a quadratic of the current limit (it may rise at once).
-    if (desc.field_58 && chassis) {
+    if (desc.setMaxLinearVelocity && chassis) {
         const float limit = BodyMaxLinearSpeed(chassis);
         const float rate = desc.field_5C + limit * (desc.field_60 + limit * desc.field_64);
         BodySetMaxLinearSpeed(chassis, limit + std::max(topSpeed - limit, -rate * dt));
@@ -2025,12 +2025,12 @@ void WheeledVehicle::UpdateEngine(VehicleEngine& engine, float dt) const
     if (maxSteer > 0.0f)
         engine.maxTorque += desc.field_10 * std::fabs(Saturate(VehicleSteeringAngle(vehicle) / maxSteer));
     // Extra torque uphill (field_18 at a pitch of field_14 degrees).
-    if (desc.field_14 > 0.0f) {
+    if (desc.maxPitchAngle > 0.0f) {
         constexpr float kRadToDeg = 57.29578f;
         float pitch = std::asin(ClampUnit(transform.zAxis.y)) * kRadToDeg;
         if (field_3D4 != 0.0f)
             pitch = -pitch;
-        engine.maxTorque += desc.field_18 * Saturate(pitch / desc.field_14);
+        engine.maxTorque += desc.field_18 * Saturate(pitch / desc.maxPitchAngle);
     }
 }
 
@@ -2561,7 +2561,7 @@ void WheeledVehicle::UpdateWheelVisuals(float dt)
                     frame.zAxis = forward;
                     frame.yAxis = Cross(forward, wheel.xAxis);
                     frame.translation = wheel.translation;
-                    if (desc.field_28) {
+                    if (desc.mirror) {
                         ape::Quat flip;
                         ape::QuatFromAxisAngle(flip, frame.yAxis, kHalfTurn);
                         PostRotate(frame, flip);
@@ -2576,7 +2576,7 @@ void WheeledVehicle::UpdateWheelVisuals(float dt)
                     // The wheel's own rotation turned by those angles, at
                     // the wheel position plus the description's offset
                     // (vehicle axes) and the chassis smoothing.
-                    const ape::Vec3 offset = Rotate(desc.field_10, transform);
+                    const ape::Vec3 offset = Rotate(desc.visualOffset, transform);
                     ape::Matrix34 placed;
                     ape::Matrix34FromRotationTranslation(placed, wheel, offset);
                     PostRotate(placed, q);
@@ -2629,7 +2629,7 @@ void WheeledVehicle::UpdateWheelVisuals(float dt)
             m.yAxis = Cross(transform.zAxis, along);
             m.zAxis = transform.zAxis;
             m.translation = centre;
-            if (axle.field_1C) {
+            if (axle.mirror) {
                 ape::Vec3 axis = m.yAxis;
                 axis = Scaled(axis, 1.0f / Length(axis));
                 ape::Quat flip;

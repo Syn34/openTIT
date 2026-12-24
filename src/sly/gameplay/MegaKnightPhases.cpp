@@ -1052,7 +1052,7 @@ void MKPhaseRopeAttached::OnEnter()
         rope = 0;
     for (uint32_t arm = 0; arm < 3; ++arm)
         b->SetArmMarker(arm, false);
-    field_74 = rope == 0 ? b->field_3BC : (rope == 2 ? b->field_3C0 : -1);
+    field_74 = rope == 0 ? b->shoulderLeftBone : (rope == 2 ? b->shoulderRightBone : -1);
     if (field_74 != -1) {
         ape::Matrix34 m = ape::world::kWorldIdentity;
         b->BoneWorldTransform(field_74, m);

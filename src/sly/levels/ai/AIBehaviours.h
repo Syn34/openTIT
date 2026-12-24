@@ -1460,7 +1460,7 @@ public:
     // The screen can show a view: view, stage camera, screen material and
     // screen entity are all there.
     bool ScreenViewReady() const;
-    Entity* screenEntity = nullptr;                  // +0x1828 child 0x4245F7C0 of field_1824
+    Entity* screenEntity = nullptr;                  // +0x1828 child 0x4245F7C0 of blimp
     agl::AglRenderTarget* screenView = nullptr;      // +0x1874 the game world's silhouette view
     ape::world::ApeObj* screenGeom = nullptr;        // +0x1878 geometry 0xA5C3BEA6
     agl::AglMaterial* screenMaterial = nullptr;      // +0x187C its material 0xE0228A41
@@ -1470,7 +1470,7 @@ public:
     // +0x6CE set by SetUpFight unless the fight resumed in a platform phase:
     // the platform intro then plays (lights scroll in, lanes hidden).
     bool playPlatformIntro = false;
-    Entity* field_1824 = nullptr;   // +0x1824 entity 0x03C5B722
+    Entity* blimp = nullptr;        // +0x1824 entity "Blimp"
     // +0x1854 the stage's video screen ("JumboTron") that slides along the
     // fight spline; released (killed) on detach when still alive.
     Entity* jumboTron = nullptr;
@@ -1557,7 +1557,7 @@ public:
     // fall to the phase's threshold (2/3, 1/3, 0 of the maximum) after a
     // hit, else enters state 9; 0x03D3B14D / 0x989ED0A3 enter states 7 /
     // 10; 0xCC65890A brings the hidden HUD bar back and hides bar 1 (or
-    // settles when field_1FE asked for it). The value goes to field_1CC
+    // settles when field_1FE asked for it). The value goes to qteButtonMashDuration
     // (field_1D8 for 0xCC65890A).
     void RunCommand(uint32_t command, float value);
     // The QTE buttons player 0 just pressed (0x0005C228): button 1 in state
@@ -1586,7 +1586,7 @@ public:
     // spline movement and the strafe camera update; the attack tell slows
     // Paradox, the player and the fight camera's clip to
     // Entity.Paradox.Attack.TellTimeScale; a hidden HUD bar comes back after
-    // field_1C8 seconds (going on from state 7 to 8, or from state 10 to the
+    // qteMaxTimeBetweenPresses seconds (going on from state 7 to 8, or from state 10 to the
     // phase cut scene); the player is held still and the QTE input is read
     // (0x0005D728).
     void Update(float dt) override;
@@ -1665,7 +1665,7 @@ public:
     // camera clips, the player's clips and damage, the test sequence, phase
     // splines, and the lose state 13; then the base handles it (0x0005ECB8).
     void OnMessage(const entity::EntityMessage& msg) override;
-    // Slot 58: states 7, 9 and 10 end after field_1CC seconds (9 also plays
+    // Slot 58: states 7, 9 and 10 end after qteButtonMashDuration seconds (9 also plays
     // the phase cut scene), state 4 ends when the fight camera's clip is
     // done; in state 0 (not in phase 3) the player coming near makes the
     // arena play its next traversal step (state 1), or after the last one a
@@ -1686,11 +1686,11 @@ public:
     camera::StrafeCameraMode* strafeMode = nullptr;    // +0x1A4
     camera::CameraMode* cameraMode = nullptr;          // +0x1A8 the phase camera (PlayCamera)
     Entity* arena = nullptr;      // +0x1AC NOTE: the entity whose script names the phase objects
-    float field_1BC = 1.0f;       // +0x1BC
+    float qteInputTime = 1.0f;    // +0x1BC
     float tellTime = 0.0f;        // +0x1C0 attack tell: Paradox and the player play slowed down while positive
-    float field_1C8 = 1.0f;       // +0x1C8
-    float field_1C4 = 0.0f;       // +0x1C4 set to -field_1BC when the bar hides
-    float field_1CC = 5.0f;       // +0x1CC
+    float qteMaxTimeBetweenPresses = 1.0f;  // +0x1C8
+    float field_1C4 = 0.0f;       // +0x1C4 set to -qteInputTime when the bar hides
+    float qteButtonMashDuration = 5.0f;  // +0x1CC
     float playerHoldTime = 0.0f;  // +0x1D0 the player's body is held still while positive
     uint32_t field_1D4 = 1;       // +0x1D4
     float field_1D8 = 0.0f;       // +0x1D8 value of the last 0xCC65890A command

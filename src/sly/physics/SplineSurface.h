@@ -34,7 +34,7 @@ struct SplineSurface {
     SplineSurface();
 
     uint8_t type = 0xFF;      // +0x00 "type" (0x0027873A), 0xFF when absent
-    uint8_t field_01 = 0;     // +0x01 property 0xBC55788D (NOTE: meaning unknown)
+    uint8_t surface = 0;      // +0x01 property "Surface"
     uint16_t flags = 0;       // +0x02 kFlag_*
     float value_04 = -1.0f;    // +0x04 property 0x1D6C16D5, full set only
     float value_08 = -1.0f;    // +0x08 property 0xA981483B, full set only
@@ -42,7 +42,7 @@ struct SplineSurface {
 };
 
 // Fills `out` from the spline's tag sets; false (and `out` untouched) when
-// it has neither set. Type, field_01 and the flags the found set knows are
+// it has neither set. Type, surface and the flags the found set knows are
 // always rewritten (to their defaults when the property is missing); the
 // float/uint values are only written when present.
 bool ReadSplineSurface(const ape::world::ApeBase* spline, SplineSurface* out);

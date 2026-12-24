@@ -173,10 +173,10 @@ void ParadoxAI::Attach(Entity* attached)
     field_200 = field_1FD = field_1FE = false;
     clashPair = 0;
     field_1FF = false;
-    field_1C8 = 1.0f;
-    field_1CC = 5.0f;
+    qteMaxTimeBetweenPresses = 1.0f;
+    qteButtonMashDuration = 5.0f;
     field_1D4 = 1;
-    field_1BC = 1.0f;
+    qteInputTime = 1.0f;
     settled = 1;
     field_202 = cameraOnPlayer = false;
     arena = entity::FindEntity(ape::NameHash("INST_Hovercraft01"));
@@ -437,7 +437,7 @@ void ParadoxAI::Update(float dt)
 
     if (field_1FF) {
         field_1C4 += dt;
-        if (field_1C4 > field_1C8) {
+        if (field_1C4 > qteMaxTimeBetweenPresses) {
             field_1FF = false;
             bars[field_1D4]->Show(true, true, false);
             if (state == 7) {
@@ -500,7 +500,7 @@ void ParadoxAI::RunCommand(uint32_t command, float value)
     switch (command) {
     case ape::NameHash("Beatdown"): {
         settled = 0;
-        field_1CC = value;
+        qteButtonMashDuration = value;
         const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
         float threshold = 0.0f;
         if (phase == 1)
@@ -515,12 +515,12 @@ void ParadoxAI::RunCommand(uint32_t command, float value)
     }
     case ape::NameHash("Clash"):
         settled = 0;
-        field_1CC = value;
+        qteButtonMashDuration = value;
         SetState(7);
         break;
     case ape::NameHash("WindUp"):
         settled = 0;
-        field_1CC = value;
+        qteButtonMashDuration = value;
         SetState(10);
         break;
     case ape::NameHash("PlayerAttacks"):
@@ -730,7 +730,7 @@ void ParadoxAI::HideCurrentBar()
         return;
     static const uint32_t kHideClips[4] = {ape::NameHash("ButtonX_Mash"), ape::NameHash("ButtonSquare_Mash"), ape::NameHash("ButtonCircle_Mash"), ape::NameHash("ButtonTriangle_Mash")};
     field_1FF = true;
-    field_1C4 = -field_1BC;
+    field_1C4 = -qteInputTime;
     hud::HudObject* bar = bars[field_1D4];
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
     // NOTE: the console passes an unset register as ShowText's flag.
@@ -822,19 +822,19 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         break;
     case ape::NameHash("SlowTell"):  // the attack tell starts while a prompt shows
         if (field_1E0 != -1)
-            tellTime = field_1BC;
+            tellTime = qteInputTime;
         break;
     case ape::NameHash("AllowCancel"):
         field_1FC = true;
         break;
     case ape::NameHash("QTEInputTime"):
-        field_1BC = value;
+        qteInputTime = value;
         break;
     case ape::NameHash("QTEMaxTimeBetweenPresses"):
-        field_1C8 = value;
+        qteMaxTimeBetweenPresses = value;
         break;
     case ape::NameHash("QTEButtonMashDuration"):
-        field_1CC = value;
+        qteButtonMashDuration = value;
         break;
     case ape::NameHash("QTECameraAnim"):
         PlayCamera(msg.argument, 0.5f);
@@ -996,7 +996,7 @@ void ParadoxAI::UpdateState(float dt)
     switch (state) {
     case 7:
     case 10:
-        if (elapsed > field_1CC) {
+        if (elapsed > qteButtonMashDuration) {
             if (field_1FF) {
                 field_1FF = false;
                 bars[field_1D4]->Show(true, true, false);
@@ -1005,7 +1005,7 @@ void ParadoxAI::UpdateState(float dt)
         }
         break;
     case 9:
-        if (elapsed > field_1CC) {
+        if (elapsed > qteButtonMashDuration) {
             field_1FE = true;
             const uint32_t sequence = PhaseSequence(phase);
             gameplay::StopSequenceByName(sequence);

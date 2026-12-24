@@ -298,7 +298,7 @@ void MegaKnightCamera::Update(float dt)
 MegaKnightStampManager::MegaKnightStampManager(MegaKnight* owner)
     : boss(owner), landed(0x200), pending(0)
 {
-    volleyParams.field_44 = g_megaKnightMissileLeadDist.Get();
+    volleyParams.leadDist = g_megaKnightMissileLeadDist.Get();
     entity::EntityDef* def = entity::FindEntityDef(0xD4A3F67Au);
     if (def && (def->classBits & 0x2000))
         stampDef = def;
@@ -513,7 +513,7 @@ void MegaKnightStampManager::Update(float dt)
         const float inv = 1.0f / std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
         facing = {f.x * inv, f.y * inv, f.z * inv, 0.0f};
     }
-    const float lead = volleyParams.field_44 * speedFraction;
+    const float lead = volleyParams.leadDist * speedFraction;
     aimPoint = {playerPosition.x + facing.x * lead, playerPosition.y + facing.y * lead,
                 playerPosition.z + facing.z * lead, 0.0f};
 
@@ -613,7 +613,7 @@ void MegaKnightStampRecord::SetState(int32_t newState)
         MKReleaseEntity(entity, true);
         break;
     case kFalling: {
-        const float h = params.field_34;
+        const float h = params.fallHeight;
         const ape::Vec3 from{target.x + kMKUp.x * h, target.y + kMKUp.y * h, target.z + kMKUp.z * h, 0.0f};
         ReplaceMissile(MKFireProjectile(boss, missileDef, from, target));
         break;
@@ -1155,8 +1155,8 @@ MegaKnight::MegaKnight(const objects::ActorInstanceDesc& desc)
     for (int i = 0; i < 3; ++i)
         scripts3B0[i] = StartBossScript(this, kMKScripts3B0[i]);
 
-    field_3BC = FindBone(ape::NameHash("Shoulder_L"));
-    field_3C0 = FindBone(ape::NameHash("Shoulder_R"));
+    shoulderLeftBone = FindBone(ape::NameHash("Shoulder_L"));
+    shoulderRightBone = FindBone(ape::NameHash("Shoulder_R"));
     field_3C4 = FindBone(0x8C7522BEu);
     field_3CC = FindBone(0x8C7522C4u);
     field_3C8 = -1;
@@ -1659,11 +1659,11 @@ void MegaKnight::CheckShoulderReach()
     };
     int side = -1;
     bool found = false;
-    if (ropes[0] && MKRopeHeld(ropes[0]) && inReach(field_3BC)) {
+    if (ropes[0] && MKRopeHeld(ropes[0]) && inReach(shoulderLeftBone)) {
         side = 0;
         found = true;
     }
-    if (ropes[2] && MKRopeHeld(ropes[2]) && inReach(field_3C0))
+    if (ropes[2] && MKRopeHeld(ropes[2]) && inReach(shoulderRightBone))
         side = 2;
     else if (side == -1 || !found)
         return;
@@ -2254,7 +2254,7 @@ uint32_t MegaKnight::ChooseNextPhase()
                 entity::Entity* player = MKPlayerCharacter();
                 ape::Matrix34 frame = player ? player->transform : ape::world::kWorldIdentity;
                 if (move->stamp.type == MegaKnightStamp::kOffset) {
-                    ape::Vec3 offset{move->field_08 * move->stamp.a, 0.0f, move->field_08 * move->stamp.b, 0.0f};
+                    ape::Vec3 offset{move->unitSize * move->stamp.a, 0.0f, move->unitSize * move->stamp.b, 0.0f};
                     ape::Matrix34TransformPointInPlace(offset, frame);
                     frame.translation = {offset.x, offset.y, offset.z, frame.translation.pad};
                 } else if (move->stamp.type == MegaKnightStamp::kAngle) {
@@ -2262,13 +2262,13 @@ uint32_t MegaKnight::ChooseNextPhase()
                     ape::Matrix34RotationY(move->stamp.a * kDegToRad, turn);
                     ape::Matrix34 turned = frame;
                     ape::Matrix34MulRotation(turned, turn, frame);
-                    ape::Vec3 offset{0.0f, 0.0f, move->field_08 * move->stamp.b, 0.0f};
+                    ape::Vec3 offset{0.0f, 0.0f, move->unitSize * move->stamp.b, 0.0f};
                     ape::Matrix34RotateVectorInPlace(offset, turned);
                     turned.translation = {frame.translation.x + offset.x, frame.translation.y + offset.y,
                                           frame.translation.z + offset.z, frame.translation.pad};
                     frame = turned;
                 }
-                stampManager->QueueStamp(set, move->field_08, move->field_0C, &move->params, frame, move->field_64);
+                stampManager->QueueStamp(set, move->unitSize, move->timeScalar, &move->params, frame, move->field_64);
                 break;
             }
             case 2: {   // a volley at the player

@@ -622,7 +622,7 @@ void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
         element->GetFloat(0x8732C520u, &chaseSpeed, 0.0f);
         element->GetHash(ape::NameHash("PassSpline"), &splineOnAlignX, 0);
         element->GetHash(ape::NameHash("ForwardSpline"), &splineOnAlignY, 0);
-        element->GetBool(ape::NameHash("relativeMotion"), &field_19, false);
+        element->GetBool(ape::NameHash("relativeMotion"), &relativeMotion, false);
         element->GetBool(0x19BBB415u, &followFlag27, false);
         element->GetBool(0xF520E524u, &screenAnchored, false);
         element->GetBool(ape::NameHash("PingPong"), &followFlag23, false);

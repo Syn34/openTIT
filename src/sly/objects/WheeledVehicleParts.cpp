@@ -27,7 +27,7 @@ void WheeledVehicleEngineDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
     read(ape::NameHash("maxTorque"), maxTorque);
     if (read(0xB9929A14u, field_10))
         field_10 -= maxTorque;
-    read(ape::NameHash("MaxPitchAngle"), field_14);
+    read(ape::NameHash("MaxPitchAngle"), maxPitchAngle);
     if (read(0xFE6B4E76u, field_18))
         field_18 -= maxTorque;
     read(ape::NameHash("torqueFactorAtMinRPM"), torqueFactorAtMinRPM);
@@ -40,7 +40,7 @@ void WheeledVehicleEngineDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
                                       0x41DDD71Au, ape::NameHash("turboMinTime"), ape::NameHash("turboMaxTime"), 0x4B4910D7u};
     for (int i = 0; i < 9; ++i)
         read(kAttrs34[i], field_34[i]);
-    elem->GetBool(ape::NameHash("SetMaxLinearVelocity"), &field_58, field_58);
+    elem->GetBool(ape::NameHash("SetMaxLinearVelocity"), &setMaxLinearVelocity, setMaxLinearVelocity);
     read(0x87B7924Cu, field_5C);
     read(0xDD3EA7BAu, field_60);
     read(0xCA98C11Eu, field_64);
@@ -101,7 +101,7 @@ void WheeledVehicleEffectDesc::Parse(ape::xml::XmlElement* elem)
     constexpr uint32_t kAttr_Rot = ape::NameHash("Rot");
     if (!elem)
         return;
-    elem->GetHash(ape::NameHash("EmitterDef"), &field_20, field_20);
+    elem->GetHash(ape::NameHash("EmitterDef"), &emitterDef, emitterDef);
     float o[3] = {offset.x, offset.y, offset.z};
     elem->GetVec3(kAttr_Offset, o, o);
     offset = {o[0], o[1], o[2], offset.pad};
@@ -187,7 +187,7 @@ void WheeledVehicleSoundsDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
     elem->GetFloat(0x7F549444u, &field_10, field_10);
     elem->GetFloat(0x52CCA2BCu, &field_18, field_18);
     elem->GetFloat(0x9CD41A9Eu, &field_20, field_20);
-    elem->GetHash(ape::NameHash("SoundBank"), &field_00, 0);
+    elem->GetHash(ape::NameHash("SoundBank"), &soundBank, 0);
     for (int i = 0; i < 5; ++i)
         elem->GetHash(kHash24Attrs[i], &hashes24[i], hashes24[i]);
     elem->GetHash(0x736363FDu, &field_04, field_04);
@@ -229,10 +229,10 @@ void CopyXYZ(ape::Vec3& to, const ape::Vec3& from)
 void WheeledVehicleWheelDesc::CopySettings(const WheeledVehicleWheelDesc& other, bool onlyField36)
 {
     CopyXYZ(rotation, other.rotation);
-    CopyXYZ(field_10, other.field_10);
+    CopyXYZ(visualOffset, other.visualOffset);
     field_20 = other.field_20;
     field_24 = other.field_24;
-    field_28 = other.field_28;
+    mirror = other.mirror;
     std::memcpy(rbDefName, other.rbDefName, sizeof(rbDefName));
     geomName = other.geomName;
     physicsObject = other.physicsObject;
@@ -362,8 +362,8 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             child->GetBool(0x049A10B7u, &steers, steers);
             break;
         case kElem_Visual: {
-            child->GetBool(ape::NameHash("Mirror"), &field_28, field_28);
-            ReadVec3(child, ape::NameHash("VisualOffset"), field_10);
+            child->GetBool(ape::NameHash("Mirror"), &mirror, mirror);
+            ReadVec3(child, ape::NameHash("VisualOffset"), visualOffset);
             if (ReadVec3(child, ape::NameHash("VisualRot"), rotation)) {
                 rotation.x *= kDegToRad;
                 rotation.y *= kDegToRad;
@@ -397,7 +397,7 @@ void WheeledVehicleAxleDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
     if (!elem)
         return;
     elem->GetHash(ape::NameHash("geomDefName"), &geomName, geomName);
-    elem->GetBool(ape::NameHash("Mirror"), &field_1C, field_1C);
+    elem->GetBool(ape::NameHash("Mirror"), &mirror, mirror);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid() || child->GetNameHash() != kElem_Chassis)
             continue;
@@ -431,9 +431,9 @@ void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlE
     ReadFloat(elem, ape::NameHash("normalClippingAngleCos"), normalClippingAngleCos);
     ReadFloat(elem, ape::NameHash("maxFrictionSolverMassRatio"), maxFrictionSolverMassRatio);
     ReadFloat(elem, ape::NameHash("chassisMass"), chassisMass);
-    ReadFloat(elem, ape::NameHash("ChassisFriction"), field_68);
-    ReadVec3(elem, ape::NameHash("chassisCenterOfMass"), field_70);
-    ReadFloat(elem, ape::NameHash("ChassisRestitution"), field_80);
+    ReadFloat(elem, ape::NameHash("ChassisFriction"), chassisFriction);
+    ReadVec3(elem, ape::NameHash("chassisCenterOfMass"), chassisCenterOfMass);
+    ReadFloat(elem, ape::NameHash("ChassisRestitution"), chassisRestitution);
 
     wheelCount = 0;
     averageRadius = 0.0f;
@@ -485,9 +485,9 @@ void WheeledVehicleChassisDesc::CopyFrom(const WheeledVehicleChassisDesc& other)
     normalClippingAngleCos = other.normalClippingAngleCos;
     maxFrictionSolverMassRatio = other.maxFrictionSolverMassRatio;
     chassisMass = other.chassisMass;
-    field_68 = other.field_68;
-    CopyXYZ(field_70, other.field_70);
-    field_80 = other.field_80;
+    chassisFriction = other.chassisFriction;
+    CopyXYZ(chassisCenterOfMass, other.chassisCenterOfMass);
+    chassisRestitution = other.chassisRestitution;
     wheelCount = other.wheelCount;
     averageRadius = other.averageRadius;
     field_A0 = other.field_A0;
@@ -496,7 +496,7 @@ void WheeledVehicleChassisDesc::CopyFrom(const WheeledVehicleChassisDesc& other)
         WheeledVehicleAxleDesc& axle = axles.back();
         axle.geomName = from.geomName;
         axle.geomDef = from.geomDef;
-        axle.field_1C = from.field_1C;
+        axle.mirror = from.mirror;
         for (const WheeledVehicleWheelDesc& wheel : from.wheels) {
             axle.wheels.emplace_back();
             axle.wheels.back().CopyFrom(wheel);

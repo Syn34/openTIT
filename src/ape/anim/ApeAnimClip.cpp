@@ -311,7 +311,7 @@ void ReadClipEvent(AnimClipEvent& event, XmlElement* element, AnimSet* set, Anim
         event.trigger = AnimClipEvent::kTrigger_Float;
     if (element->GetHash(kAttr_EventHash, &event.hashValue, 0) == xml::kQuery_Ok)
         event.trigger = AnimClipEvent::kTrigger_Hash;
-    element->GetBool(kAttr_EventFlag18, &event.field_18, false);
+    element->GetBool(kAttr_EventFlag18, &event.fireOnce, false);
     element->GetHash(kAttr_AnimName, &event.animHash, 0);
     element->GetBool(kAttr_EventBool, &event.boolTrigger, false);
     if (event.boolTrigger)
@@ -337,7 +337,7 @@ bool ReadClipEventElement(XmlElement* element, void* userData)
     event->percentage = 0.0f;
     event->intValue = 0;
     event->floatValue = 0.0f;
-    event->field_18 = false;
+    event->fireOnce = false;
     event->field_19 = true;
     event->trigger = AnimClipEvent::kTrigger_Time;
     event->field_00 = 0;

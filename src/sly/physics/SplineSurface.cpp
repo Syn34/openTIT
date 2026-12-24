@@ -62,7 +62,7 @@ bool ReadSplineSurface(const ape::world::ApeBase* spline, SplineSurface* out)
     const bool full = fullSet >= 0;
 
     out->type = ReadByteOfWord(tags, set, ape::NameHash("Type"), 0xFF);
-    out->field_01 = ReadByteOfWord(tags, set, ape::NameHash("Surface"), 0);
+    out->surface = ReadByteOfWord(tags, set, ape::NameHash("Surface"), 0);
 
     const FlagProperty* flags = full ? kFullFlags : kLegacyFlags;
     const size_t flagCount = full ? sizeof(kFullFlags) / sizeof(kFullFlags[0])

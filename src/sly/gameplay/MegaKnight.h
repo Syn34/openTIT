@@ -427,8 +427,8 @@ public:
     ape::ApeTArray<entity::Entity*> markedTargets;     // 0x398
     ape::ApeAnimScriptInstance* script3AC = nullptr;   // 0x3AC
     ape::ApeAnimScriptInstance* scripts3B0[3] = {};    // 0x3B0
-    int32_t field_3BC = -1;                            // 0x3BC bone the player reaches from rope 0
-    int32_t field_3C0 = -1;                            // 0x3C0 bone the player reaches from rope 2
+    int32_t shoulderLeftBone = -1;                     // 0x3BC bone the player reaches from rope 0
+    int32_t shoulderRightBone = -1;                    // 0x3C0 bone the player reaches from rope 2
     int32_t field_3C4 = -1;                            // 0x3C4 bone 0x8C7522BE
     int32_t field_3C8 = -1;                            // 0x3C8
     int32_t field_3CC = -1;                            // 0x3CC bone 0x8C7522C4

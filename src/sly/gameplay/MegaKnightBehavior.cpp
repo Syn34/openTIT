@@ -91,11 +91,11 @@ void MegaKnightLaserAction::Parse(XmlElement* element)
 void MegaKnightMoveParams::Parse(XmlElement* element)
 {
     element->GetFloat(0x94A773B8u, &field_30, field_30);
-    element->GetFloat(ape::NameHash("fallHeight"), &field_34, field_34);
+    element->GetFloat(ape::NameHash("fallHeight"), &fallHeight, fallHeight);
     element->GetFloat(0xC687E664u, &field_38, field_38);
     element->GetFloat(0xC3C5F05Bu, &field_3C, field_3C);
     element->GetFloat(0x85AEB11Cu, &field_40, field_40);
-    element->GetFloat(ape::NameHash("LeadDist"), &field_44, field_44);
+    element->GetFloat(ape::NameHash("LeadDist"), &leadDist, leadDist);
 }
 
 // @func 0x00302FB0 MegaKnightMoveAction::Parse
@@ -111,8 +111,8 @@ void MegaKnightMoveAction::Parse(XmlElement* element)
 void MegaKnightStampMoveAction::Parse(XmlElement* element)
 {
     element->GetHash(ape::NameHash("StampName"), &target, target);
-    element->GetFloat(ape::NameHash("UnitSize"), &field_08, field_08);
-    element->GetFloat(ape::NameHash("TimeScalar"), &field_0C, field_0C);
+    element->GetFloat(ape::NameHash("UnitSize"), &unitSize, unitSize);
+    element->GetFloat(ape::NameHash("TimeScalar"), &timeScalar, timeScalar);
     element->GetBool(0x78833C19u, &field_64, field_64);
     if (XmlElement* child = element->FirstChildElement())
         stamp.Parse(child);
@@ -155,7 +155,7 @@ void MegaKnightBehavior::Parse(XmlElement* element)
         case kAction_Camera: action = new MegaKnightCameraAction(); break;
         case kAction_Move: {
             auto* move = new MegaKnightMoveAction();
-            move->params.field_44 = kDefaultMoveParam;
+            move->params.leadDist = kDefaultMoveParam;
             action = move;
             break;
         }
@@ -165,7 +165,7 @@ void MegaKnightBehavior::Parse(XmlElement* element)
         case kAction_Laser: action = new MegaKnightLaserAction(); break;
         case kAction_StampMove: {
             auto* move = new MegaKnightStampMoveAction();
-            move->params.field_44 = kDefaultMoveParam;
+            move->params.leadDist = kDefaultMoveParam;
             action = move;
             break;
         }

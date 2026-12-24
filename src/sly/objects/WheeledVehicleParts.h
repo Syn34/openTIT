@@ -32,7 +32,7 @@ struct WheeledVehicleEngineDesc {
     float maxRPM = 7500.0f;                     // +0x08 "MaxRPM"
     float maxTorque = 500.0f;                   // +0x0C "MaxTorque"
     float field_10 = 0.0f;                      // +0x10 attribute 0xB9929A14
-    float field_14 = 0.0f;                      // +0x14 attribute 0xEB520DD7
+    float maxPitchAngle = 0.0f;                 // +0x14 attribute "MaxPitchAngle"
     float field_18 = 0.0f;                      // +0x18 attribute 0xFE6B4E76
     float torqueFactorAtMinRPM = 0.8f;          // +0x1C "TorqueFactorAtMinRPM"
     float torqueFactorAtMaxRPM = 0.8f;          // +0x20 "TorqueFactorAtMaxRPM"
@@ -44,7 +44,7 @@ struct WheeledVehicleEngineDesc {
     // 0x5497B0D4, 0xA2F8435A, 0x41DDD71A, 0xE8255C41, 0xDB0B8253, 0x4B4910D7.
     // NOTE: names unknown.
     float field_34[9] = {130.0f, 0.0f, 0.0f, 0.0f, 15.0f, 1.0f, 0.0f, -1.0f, 0.0f};
-    bool field_58 = false;                      // +0x58 attribute 0x32376944
+    bool setMaxLinearVelocity = false;          // +0x58 attribute "SetMaxLinearVelocity"
     float field_5C = 0.0f;                      // +0x5C attribute 0x87B7924C
     float field_60 = 0.0f;                      // +0x60 attribute 0xDD3EA7BA
     float field_64 = 0.0f;                      // +0x64 attribute 0xCA98C11E
@@ -94,7 +94,7 @@ struct WheeledVehicleEffectDesc {
 
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x00 quaternion ("Rot")
     ape::Vec3 offset{};                          // +0x10 "Offset"
-    uint32_t field_20 = 0;                       // +0x20 attribute 0xFE6BD5D7 (hash)
+    uint32_t emitterDef = 0;                     // +0x20 attribute "EmitterDef" (hash)
     float field_24 = 0.0f;                       // +0x24 attribute 0x08DD8365
     float field_28 = 0.0f;                       // +0x28 attribute 0x12E79A42
     float field_2C = 0.0f;                       // +0x2C attribute 0xF7654CCA (0..1)
@@ -133,7 +133,7 @@ struct WheeledVehicleSoundsDesc {
     // `root` is not used.
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 
-    uint32_t field_00 = 0;      // +0x00 attribute 0x3A15BFAB (hash)
+    uint32_t soundBank = 0;     // +0x00 attribute "SoundBank" (hash)
     uint32_t field_04 = 0;      // +0x04 attribute 0x736363FD (hash)
     float field_08 = 0.0f;      // +0x08 NOTE: not read; lowest engine band speed (mph) of UpdateEngineSounds
     uint32_t field_0C = 0;      // +0x0C attribute 0x35453DCF (hash)
@@ -171,10 +171,10 @@ struct WheeledVehicleWheelDesc {
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 
     ape::Vec3 rotation{};           // +0x00 attribute "VisualRot" (Euler angles; degrees in the XML)
-    ape::Vec3 field_10{};           // +0x10 attribute "VisualOffset"
+    ape::Vec3 visualOffset{};       // +0x10 attribute "VisualOffset"
     uint32_t field_20 = 0;          // +0x20 attribute 0xDA62FB8A (hash)
     uint32_t field_24 = 0;          // +0x24 attribute 0x6EBA722C (hash)
-    bool field_28 = false;          // +0x28 attribute 0x87905FBF
+    bool mirror = false;            // +0x28 attribute "Mirror"
     char rbDefName[0x21] = {};      // +0x29 "rbDefName"
     // +0x4C geometry definition of the wheel (attribute 0xA9F6D134), looked
     // up by the definition's constructor (+0x54); +0x50 holds a physics
@@ -231,7 +231,7 @@ struct WheeledVehicleAxleDesc {
     std::deque<WheeledVehicleWheelDesc> wheels;   // +0x00 (array of 0x160-byte records)
     uint32_t geomName = 0;                  // +0x14 attribute 0xA9F6D134
     ape::world::ApeDef* geomDef = nullptr;  // +0x18 looked up by the definition's constructor
-    bool field_1C = false;                  // +0x1C attribute 0x87905FBF
+    bool mirror = false;                    // +0x1C attribute "Mirror"
 };
 
 // <Chassis> block (element 0x56D96206, 0xA4 bytes): the physics engine's
@@ -267,9 +267,9 @@ struct WheeledVehicleChassisDesc {
     float normalClippingAngleCos = 0.2f;       // +0x5C
     float maxFrictionSolverMassRatio = 30.0f;  // +0x60
     float chassisMass = 750.0f;                // +0x64
-    float field_68 = 0.4f;                     // +0x68 attribute 0xF3AC7300
-    ape::Vec3 field_70{0.0f, 0.143f, -0.037f, 0.0f};   // +0x70 attribute 0x4F1D3AE6 (0x3E126E98, 0xBD178D50)
-    float field_80 = 0.4f;                     // +0x80 attribute "ChassisRestitution"
+    float chassisFriction = 0.4f;              // +0x68 attribute "ChassisFriction"
+    ape::Vec3 chassisCenterOfMass{0.0f, 0.143f, -0.037f, 0.0f};  // +0x70 attribute "chassisCenterOfMass" (0x3E126E98, 0xBD178D50)
+    float chassisRestitution = 0.4f;           // +0x80 attribute "ChassisRestitution"
     std::deque<WheeledVehicleAxleDesc> axles;  // +0x84 (array of 0x20-byte records, at most two read)
     uint32_t wheelCount = 0;                   // +0x98 wheels on all axles
     float averageRadius = 0.4f;                // +0x9C

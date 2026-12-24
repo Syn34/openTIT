@@ -69,11 +69,11 @@ public:
 // Shared tail of the two movement actions: six tuning floats (+0x30..+0x44).
 struct MegaKnightMoveParams {
     float field_30 = 0.0f;     // hash 0x94A773B8
-    float field_34 = 0.0f;     // hash 0x7B738C62
+    float fallHeight = 0.0f;   // attribute "fallHeight"
     float field_38 = 0.0f;     // hash 0xC687E664
     float field_3C = 0.0f;     // hash 0xC3C5F05B
     float field_40 = 0.0f;     // hash 0x85AEB11C
-    float field_44 = 0.0f;     // hash 0x8BB08F02 (default: start-up global 0x01069EF8)
+    float leadDist = 0.0f;     // attribute "LeadDist" (default: start-up global 0x01069EF8)
     void Parse(XmlElement* element);
 };
 
@@ -97,8 +97,8 @@ public:
     int Kind() const override;
     void Parse(XmlElement* element) override;   // 0x003030E8
     uint32_t target = 0;                        // +0x04 hash attribute "StampName"
-    float field_08 = 0.0f;                      // +0x08 "UnitSize"
-    float field_0C = 0.0f;                      // +0x0C "TimeScalar"
+    float unitSize = 0.0f;                      // +0x08 "UnitSize"
+    float timeScalar = 0.0f;                    // +0x0C "TimeScalar"
     ape::Vec3 positionA{};                      // +0x10
     ape::Vec3 positionB{};                      // +0x20
     MegaKnightMoveParams params;                // +0x30

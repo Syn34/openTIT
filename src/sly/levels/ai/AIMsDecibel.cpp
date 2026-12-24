@@ -800,8 +800,8 @@ void MsDecibelAI::SpawnStage()
     if (AIManager* manager = GetAIManager())
         manager->listener = this;
     ResetPass(g_screenPass);
-    if (field_1824) {
-        screenEntity = field_1824->FindDescendant(0x4245F7C0u);
+    if (blimp) {
+        screenEntity = blimp->FindDescendant(0x4245F7C0u);
         screenEntity->object->SetBoundingRadius(40.0f);
     }
     singer = entity::FindEntity(ape::NameHash("Paradox"));
@@ -864,7 +864,7 @@ void MsDecibelAI::OnRenderFrame()
 void MsDecibelAI::SetUpFight()
 {
     field_140 = true;
-    field_1824 = entity::FindEntity(ape::NameHash("Blimp"));
+    blimp = entity::FindEntity(ape::NameHash("Blimp"));
     for (int i = 0; i < 4; ++i) {
         Entity* satellite = entity::FindEntity(ape::NameHash("Radar1") + uint32_t(i));
         satellites[i] = satellite && satellite->HasTypeBit(1) ? satellite : nullptr;
@@ -1232,7 +1232,7 @@ void MsDecibelAI::Attach(Entity* attached)
     }
 
     shockWaveActive = false;
-    field_1824 = nullptr;
+    blimp = nullptr;
     screenEntity = nullptr;
     for (Entity*& satellite : satellites)
         satellite = nullptr;

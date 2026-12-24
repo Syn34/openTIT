@@ -1413,7 +1413,7 @@ struct HackShooterEventDesc {
     // The spline follower part (see components::SplineFollowerSettings).
     uint32_t spline = 0;               // +0x14 attribute 0x922D3BD1 (kind 0x922D3BD1 only)
     bool followFlag31 = false;         // +0x18 attribute 0x1F0FC3CA
-    bool field_19 = false;             // +0x19 attribute 0xD85F5582
+    bool relativeMotion = false;       // +0x19 attribute "relativeMotion"
     bool followFlag27 = false;         // +0x1A attribute 0x19BBB415
     bool screenAnchored = false;       // +0x1B attribute 0xF520E524
     bool followFlag23 = false;         // +0x1C attribute 0x152D006A

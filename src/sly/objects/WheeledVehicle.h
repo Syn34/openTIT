@@ -128,7 +128,7 @@ struct WheeledVehicleSettings {
     ape::Vec3 triggerProxyOffset{};            // 0x5E0 / 0x620 attribute 0x25CD67C9: its offset from the chassis (world axes)
     // Element 0x27AFC5F7.
     uint32_t script5F0 = 0;                    // 0x5F0 / 0x630 "script"
-    float field_5F4 = 0.0f;                    // 0x5F4 / 0x634 attribute "MinTimeInterval"
+    float minTimeInterval = 0.0f;              // 0x5F4 / 0x634 attribute "MinTimeInterval"
     // <Reorient>.
     bool reorient = true;                      // 0x5F8 / 0x638 attribute "EnableAuto"
     // <Combat>: dropping contacts while driving fast (see limitContacts).
@@ -385,7 +385,7 @@ public:
     float field_3D4 = 0.0f;                         // 0x3D4 brake input (0 or 1; also turns the slope torque around)
     float field_3D8 = 0.0f;                         // 0x3D8 seconds brake has been held
     float field_3DC = 0.0f;                         // 0x3DC seconds with neither pedal
-    float timer3E0 = 0.0f;                          // 0x3E0 starts at settings.field_5F4
+    float timer3E0 = 0.0f;                          // 0x3E0 starts at settings.minTimeInterval
     float contactEffectTimer = 0.0f;                // 0x3E4 starts at settings.contactEffectInterval
     float field_3E8 = -1.0f;                        // 0x3E8
     float turbo = 0.0f;                             // 0x3EC 1 while the turbo is on, else 0 (see UpdateTurbo)
@@ -529,7 +529,7 @@ private:
     // curve over the tilt of the vehicle (0x0023AD48).
     void UpdateChassisTuning(VehicleKitData& data) const;
     // Starts a one-shot instance of the script of element 0x27AFC5F7 once
-    // timer3E0 has reached settings.field_5F4 (0x0023BCA0).
+    // timer3E0 has reached settings.minTimeInterval (0x0023BCA0).
     void SpawnScript2FC();
     // Air time: counts up to settings.field_3B4 while no wheel touches,
     // marking a big jump (bit 31) when it gets there; landing from one plays
