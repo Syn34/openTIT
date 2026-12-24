@@ -28,7 +28,7 @@ AudioBackend g_nullBackend;
 AudioBackend* g_backend = &g_nullBackend;
 
 bool g_audioEnabled = false;            // 0x010AEC60
-VoicePool g_voices(64);                 // 0x010B0200
+VoicePool g_voices(256);                // 0x010B0200 (0x100 at 0x004508C0)
 
 VoiceId g_musicVoice = 0;               // 0x010AFEA4
 SoundName* g_musicName = nullptr;       // 0x00F65B70
@@ -146,6 +146,13 @@ bool UnloadSoundBank(uint32_t bankHash)
                 break;
             }
         }
+    }
+    // PC: its voices go with it. The console only stops the sounds; a voice that waits out of earshot would keep
+    // the freed definition and start again from it when the listener comes near.
+    for (VoiceId id : g_voices.Ids()) {
+        const Voice* voice = g_voices.Find(id);
+        if (voice && voice->def && voice->def->bank == bank)
+            StopVoice(id, false);
     }
     g_soundBanks.erase(it);
     FreeSoundBank(bank);
