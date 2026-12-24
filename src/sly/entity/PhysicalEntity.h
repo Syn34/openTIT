@@ -68,8 +68,7 @@ struct PhysicalDefFields {
 // Description of physical definitions (ScriptedEntityDefDesc + 0x124 bytes).
 struct PhysicalEntityDefDesc : ScriptedEntityDefDesc, PhysicalDefFields {
     // The defaults the loader's "projectile" class starts from (the console
-    // initialiser 0x0074596C with constant arguments; NOTE: the values it
-    // takes from the stack are not recovered and stay at their defaults).
+    // initialiser 0x0074596C with constant arguments).
     explicit PhysicalEntityDefDesc(const EntityDefDesc& loader);
     // Scripted attributes, then the physical ones; the description's
     // current values (or a physical parent's) are the defaults (0x000C4020).

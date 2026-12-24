@@ -53,7 +53,8 @@ constexpr uint32_t kElem_Field150 = ape::NameHash("Blast");
 
 // @func 0x0074596C PhysicalEntityDefDesc::PhysicalEntityDefDesc
 // NOTE: the console initialiser takes the fields as arguments; this is the
-// result for the constants its callers pass.
+// result for the constants its callers pass (all eight pass the same, partly
+// on the stack).
 PhysicalEntityDefDesc::PhysicalEntityDefDesc(const EntityDefDesc& loader)
     : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_Physical, loader)
 {
@@ -62,6 +63,17 @@ PhysicalEntityDefDesc::PhysicalEntityDefDesc(const EntityDefDesc& loader)
     damageFlags = 0x8200;
     for (int i = 0; i < 5; ++i)
         stageHealth[i] = float(((damageFlags >> 4) & 0xF) - i);
+    field_108 = -1.0f;
+    field_114 = 10.0f;
+    field_118 = 10.0f;
+    field_11C = 0.5f;            // cosine of the 60 degrees the attribute defaults to
+    field_130 = -1.0f;
+    field_134 = -1.0f;
+    field_138 = -1.0f;
+    field_140 = 0x7641A763u;     // attribute "FlybySoundMode"
+    // On unless the file says otherwise: "OrientToVelocity", 0x56FD4A4D, "NoTarget", "NoThrowAt".
+    defFlags = PhysicalEntityDef::kDefFlag_FaceMotion | PhysicalEntityDef::kDefFlag_DestroyOnPhysical |
+               PhysicalEntityDef::kDefFlag_NoInteraction | PhysicalEntityDef::kDefFlag_NoKind2Interaction;
     field_14C = ape::NameHash("projectile");
     field_164[0] = 0.5f;
     field_164[1] = 1.0f;
