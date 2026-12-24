@@ -35,7 +35,7 @@ constexpr uint32_t kStateNames[5] = {
     ape::NameHash("InRange"),  // NOTE: name unknown (the in-range state)
     ape::AnimHash("active"),
     ape::AnimHash("disabled"),
-    ape::NameHash("Deactivate"),  // NOTE: "inactive" assumed
+    ape::AnimHash("inactive"),
 };
 
 // Script object variable that holds the contextual marker, and the state
