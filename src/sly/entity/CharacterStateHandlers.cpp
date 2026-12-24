@@ -9068,7 +9068,7 @@ const ape::TuningVec2& SprintAttackCost(uint32_t level)
 }
 constexpr uint32_t kSuperSprintFlags = kGround_SprintTap | kGround_SuperSprint | kGround_SuperLevelMask;
 
-// The sprint attack of the super sprint ("%s_Attack_Sprint<n>", 1 or 2 by
+// The attack of a double tapped sprint ("%s_Attack_Sprint<n>", 1 or 2 by
 // ability 78): started with the sprint button on entering the step and paid
 // from the meter, then kept up (and paid by the second) while the button is
 // held (level 2: at least SprintAttackTimeMin).
@@ -9146,10 +9146,11 @@ bool StepSprint(GroundFrame& g)
         data->flags &= ~kSuperSprintFlags;
         return g.Change(2, kStep_Run);
     }
-    // A sprint press during the super sprint ends it.
-    if (self->FramesInState(2) != 0 && g.Down(kIn_Sprint) && super)
+    // A sprint press during a double tapped sprint ends it.
+    const bool doubleTapped = (data->flags & kGround_SprintTap) != 0;
+    if (self->FramesInState(2) != 0 && g.Down(kIn_Sprint) && doubleTapped)
         return g.Change(2, kStep_Run);
-    if (super && g.Usable(kGA_Attack) && !g.Carrying() && (g.Usable(kGA_SprintAttack1) || g.Usable(kGA_SprintAttack2)))
+    if (doubleTapped && g.Usable(kGA_Attack) && !g.Carrying() && (g.Usable(kGA_SprintAttack1) || g.Usable(kGA_SprintAttack2)))
         SprintAttack(g, sprint);
 
     g.loco->speedMax = move.groundSpeedmaxSprint;
