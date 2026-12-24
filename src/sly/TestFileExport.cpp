@@ -10,6 +10,8 @@
 #include "sly/SetupScreen.h"
 #include "sly/SlySystemPoll.h"
 
+#include <algorithm>
+#include <iterator>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -30,11 +32,14 @@ struct SetNames {
 constexpr SetNames kSets[] = {
     { TestFileSet::Start, "--export-test-files", "test_files", "Sly4" },
     { TestFileSet::MoreLevels, "--export-more-levels", "test_files_more_levels", "Sly4-more" },
+    { TestFileSet::OtherLevels, "--export-other-levels", "test_files_other_levels", "Sly4-other" },
 };
-// The first set's limits also decide what the second one leaves out: they must stay as they are.
+// The limits of the first two sets also decide what the later ones leave out: they must stay as
+// they are.
 constexpr uint64_t kStartMaxTotal = 3000000000ull;
 constexpr uint64_t kStartMaxFile = 200000000ull;
 constexpr uint64_t kMoreMaxTotal = 6000000000ull;
+constexpr uint64_t kOtherMaxTotal = 6000000000ull;
 constexpr uint64_t kMaxPart = 375000000ull;     // under 380 MB
 constexpr uint64_t kMoreMaxFile = kMaxPart - (1u << 20);
 
@@ -96,9 +101,11 @@ TestFileSet TakeExportSwitch(int& argc, char** argv)
 int ExportTestFiles(TestFileSet set, bool hasWindow)
 {
     using namespace ape::file;
-    const SetNames& names = set == TestFileSet::MoreLevels ? kSets[1] : kSets[0];
+    const SetNames& names = *std::find_if(std::begin(kSets), std::end(kSets) - 1,
+                                          [&](const SetNames& entry) { return entry.set == set; });
+    const bool levels = set != TestFileSet::Start;
     SetupScreenText text;
-    text.heading = set == TestFileSet::MoreLevels ? "Collecting more levels..." : "Collecting test files...";
+    text.heading = levels ? "Collecting more levels..." : "Collecting test files...";
     text.body = "Choosing the files. This takes a moment.";
     text.footer = "Your game files are only read, never changed. Close the window to stop.";
     if (hasWindow)
@@ -131,13 +138,16 @@ int ExportTestFiles(TestFileSet set, bool hasWindow)
             return goOn();
         };
         const std::vector<int> files =
-            set == TestFileSet::MoreLevels
+            set == TestFileSet::OtherLevels
+                ? ChooseOtherLevelFiles(*archive, kStartMaxTotal, kStartMaxFile, kMoreMaxTotal, kOtherMaxTotal,
+                                        kMoreMaxFile, look)
+            : set == TestFileSet::MoreLevels
                 ? ChooseMoreLevelFiles(*archive, kStartMaxTotal, kStartMaxFile, kMoreMaxTotal, kMoreMaxFile, look)
                 : ChooseTestFiles(*archive, kStartMaxTotal, kStartMaxFile, look);
         plat::Log(plat::LogLevel::Info, "Export: %zu files to %s\n", files.size(), folder.c_str());
         int shownPercent = -1;
         if (files.empty())
-            result.problem = set == TestFileSet::MoreLevels ? "Sly4.psarc has no levels besides those of the first set."
+            result.problem = levels ? "Sly4.psarc has no levels besides those of the sets before."
                                                             : "Sly4.psarc has none of the files.";
         else if (!stopped)
             result = ExportEntries(*archive, files, folder, names.stem, kMaxPart, [&](const ExportProgress& p) {

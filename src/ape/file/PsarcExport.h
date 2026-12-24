@@ -49,6 +49,12 @@ std::vector<int> ChooseMoreLevelFiles(PsarcArchive& archive, uint64_t firstMaxBy
                                       uint64_t maxBytes, uint64_t maxFileBytes,
                                       const std::function<bool(size_t)>& goOn);
 
+// Chooses a third set: every level that neither of the first two sets has, with what else these
+// levels name. The first two sets are worked out again here from their limits.
+std::vector<int> ChooseOtherLevelFiles(PsarcArchive& archive, uint64_t firstMaxBytes, uint64_t firstMaxFileBytes,
+                                       uint64_t moreMaxBytes, uint64_t maxBytes, uint64_t maxFileBytes,
+                                       const std::function<bool(size_t)>& goOn);
+
 // Writes opentit_files.txt (every file of the archive with its size, and the totals of each
 // folder) into the user folder, unless it is there for this archive already.
 void WriteArchiveFileList(const PsarcArchive& archive);

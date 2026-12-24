@@ -264,6 +264,27 @@ public:
         return Indices();
     }
 
+    // After ChooseMoreLevels: every level the first two sets left out, the episodes' own
+    // before the minigames, and what else they name.
+    std::vector<int> ChooseOtherLevels(uint64_t maxBytes, uint64_t maxFileBytes)
+    {
+        m_chosen.clear();
+        m_seen.clear();
+        m_left = maxBytes;
+        m_maxFile = maxFileBytes;
+        m_maxScanned = maxFileBytes;
+        m_englishOnly = true;
+        for (const bool minigames : { false, true }) {
+            Take([&](const std::string& p) {
+                return !IsMovie(p) && !IsOtherLanguage(p) && !LevelOf(p).empty() &&
+                       (LevelOf(p) == "minigames") == minigames;
+            });
+        }
+        if (!TakeReferences(0))
+            return {};
+        return Indices();
+    }
+
 private:
     struct FileInfo {
         std::string path;    // lower case
@@ -388,6 +409,22 @@ std::vector<int> ChooseMoreLevelFiles(PsarcArchive& archive, uint64_t firstMaxBy
     TestFileChooser chooser(archive, firstMaxBytes, firstMaxFileBytes, watch);
     chooser.Choose();
     return stopped ? std::vector<int>() : chooser.ChooseMoreLevels(maxBytes, maxFileBytes);
+}
+
+std::vector<int> ChooseOtherLevelFiles(PsarcArchive& archive, uint64_t firstMaxBytes, uint64_t firstMaxFileBytes,
+                                       uint64_t moreMaxBytes, uint64_t maxBytes, uint64_t maxFileBytes,
+                                       const std::function<bool(size_t)>& goOn)
+{
+    bool stopped = false;
+    const std::function<bool(size_t)> watch = [&](size_t looked) {
+        stopped = stopped || !goOn(looked);
+        return !stopped;
+    };
+    TestFileChooser chooser(archive, firstMaxBytes, firstMaxFileBytes, watch);
+    chooser.Choose();
+    if (!stopped)
+        chooser.ChooseMoreLevels(moreMaxBytes, maxFileBytes);
+    return stopped ? std::vector<int>() : chooser.ChooseOtherLevels(maxBytes, maxFileBytes);
 }
 
 ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indices, const std::string& folder,
