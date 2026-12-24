@@ -13,12 +13,7 @@
 namespace snd::settings {
 
 namespace {
-uint32_t RawValue(const RecordHeader* group) {
-    // NOTE: record words are read in host order, like the rest of the BXL2 walker.
-    uint32_t value;
-    std::memcpy(&value, reinterpret_cast<const uint8_t*>(small2::FirstChildType4(group)) + 4, sizeof value);
-    return value;
-}
+uint32_t RawValue(const RecordHeader* group) { return small2::FirstChildType4(group)->Word(); }
 
 // Walks the sibling value groups of a settings group in order.
 class Reader {

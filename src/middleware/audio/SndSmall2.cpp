@@ -57,11 +57,7 @@ int32_t BfgInitialize(const uint8_t* data, uint32_t size) {
     (void)Crc32OfString("NGS");  // the other platform's data group
     for (BussPresetType& type : g_bussPresetTypes) type.nameHash_8 = Crc32OfString(type.name_4);
 
-    auto recordName = [](const RecordHeader* r) {
-        uint32_t v;
-        std::memcpy(&v, reinterpret_cast<const uint8_t*>(r) + 4, sizeof v);
-        return v;
-    };
+    auto recordName = [](const RecordHeader* r) { return r->Word(); };
     const uint8_t* block = data ? ValidateBxl2Block(data, size) : nullptr;
     if (!block) {
         ErrorPrintf("snd_bfgInitialize(): Failed to process DOM tree. Invalid buss config data file.\n");
@@ -71,7 +67,7 @@ int32_t BfgInitialize(const uint8_t* data, uint32_t size) {
     if (!root || recordName(root) != presetsHash) return 0;
     const RecordHeader* version = FirstChildType3(root);
     if (!version || recordName(version) != versionHash) return 0;
-    std::memcpy(&g_bfgVersion, reinterpret_cast<const uint8_t*>(version) + 8, sizeof g_bfgVersion);
+    g_bfgVersion = version->Word(1);
     if (g_bfgVersion > kVersion) {
         ErrorPrintf("Buss configuration data is version %d, but this version of the runtime only supports version %d "
                     "through %d!\nPlease update runtimes, or re-export buss config data with a previous version.\n",
@@ -131,13 +127,10 @@ int32_t ApplyBussPreset(const char* name, uint32_t arg) {
 }
 
 namespace {
-// Value word carried by a type-4 record (right after its header).
-const uint32_t* RecordValue(const RecordHeader* record) {
-    return reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(record) + 4);
-}
 float RecordFloat(const RecordHeader* record) {
+    const uint32_t bits = record->Word();
     float f;
-    std::memcpy(&f, RecordValue(record), sizeof(f));
+    std::memcpy(&f, &bits, sizeof f);
     return f;
 }
 // Value of the first type-4 record of `group`.
@@ -155,9 +148,9 @@ int32_t ApplyHeadsetMasterPreset(const void* data, uint32_t, const char*) {
     const float preAmp = RecordFloat(GroupValue(preAmpGroup));
 
     const auto* enableA = FirstChildGroup(NextSiblingGroup(preAmpGroup));
-    const bool a = *RecordValue(GroupValue(enableA)) != 0;
+    const bool a = GroupValue(enableA)->Word() != 0;
     const auto* enableB = NextSiblingGroup(enableA);
-    const bool b = *RecordValue(GroupValue(enableB)) != 0;
+    const bool b = GroupValue(enableB)->Word() != 0;
     const auto* param0 = NextSiblingGroup(enableB);
     const auto* param1 = NextSiblingGroup(param0);
     const auto* param2 = NextSiblingGroup(param1);
@@ -470,14 +463,14 @@ const RecordHeader* FindRecordType1(const uint8_t* block) {
         const RecordHeader* r = reinterpret_cast<const RecordHeader*>(p);
         if (r->type == 1) return r;
         if (r->type == 0xA) return nullptr;  // end marker
-        p += ((r->length - 1) & ~3u) + 4;
+        p += ((r->Length() - 1) & ~3u) + 4;
     }
 }
 
 namespace {
 const RecordHeader* NextRecord(const RecordHeader* r) {
     return reinterpret_cast<const RecordHeader*>(reinterpret_cast<const uint8_t*>(r) +
-                                                 ((r->length - 1) & ~3u) + 4);
+                                                 ((r->Length() - 1) & ~3u) + 4);
 }
 }  // namespace
 

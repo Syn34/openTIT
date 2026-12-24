@@ -222,10 +222,19 @@ struct TriQuad {
     void Init();
 };
 
+// The file keeps the console's byte order (the high byte first).
 struct RecordHeader {
     uint8_t type, sub;
-    uint16_t length;
+    uint8_t length_2[2];
+
+    uint32_t Length() const { return uint32_t(length_2[0]) << 8 | length_2[1]; }
+    // The word behind the header: the name of a group, the value of a record.
+    uint32_t Word(uint32_t index = 0) const {
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(this) + 4 + index * 4;
+        return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
+    }
 };
+static_assert(sizeof(RecordHeader) == 4, "file layout");
 const RecordHeader* FindRecordType1(const uint8_t* block);
 // Records nest: type 1 opens a group, type 2 closes it, type 0xA ends the block. Returns the
 // record following `record` (skipping its group if it opens one), or null at the end of the

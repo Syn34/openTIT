@@ -95,8 +95,10 @@ struct ReverbParams {
     float level_0;
     uint32_t field_4, field_8;
     uint32_t mode_C;
-    float inputGain_10, earlyDelay_14, field_18, earlyGain_1C, field_20, field_24;
-    float decaySeconds_28, lateGain_2C, damping_30, field_34, field_38, field_3C;
+    // The room, as its preset sets it (gains linear, frequencies / 20 kHz). NOTE: the names
+    // follow from the values of the game's presets (closet, city, church, ...).
+    float gain_10, preDelay_14, earlySize_18, earlyGain_1C, earlyDiffusion_20, earlyLowPass_24;
+    float decaySeconds_28, lateGain_2C, damping_30, lateDiffusion_34, lowPass_38, highPass_3C;
     uint32_t tapCount_40, field_44;
     float field_48[3];
     r16::FilterParams filter_54;
@@ -271,61 +273,139 @@ private:
     float m_gain = 1.0f;
 };
 
-// Late reverb for the LR1 class: a pre-delay with one early reflection into eight damped
-// feedback delays. NOTE: the console's network is unknown; the times and gains are its
-// parameters.
+// First-order low-pass; the high-pass is what it takes away.
+class OnePole {
+public:
+    void SetCutoff(float hz) { m_keep = hz >= 19900.0f ? 0.0f : std::exp(-kTwoPi * std::max(hz, 1.0f) / kSampleRate); }
+    float LowPass(float in) { return m_state = in + (m_state - in) * m_keep; }
+
+private:
+    float m_keep = 0.0f, m_state = 0.0f;
+};
+
+// Delay line that smears a click into a run of small ones without colouring the sound.
+class Diffuser {
+public:
+    explicit Diffuser(uint32_t length) : m_line(length) {}
+    float Process(float in, float amount) {
+        const float delayed = m_line[m_at];
+        const float out = delayed - in * amount;
+        m_line[m_at] = in + out * amount;
+        m_at = (m_at + 1) % uint32_t(m_line.size());
+        return out;
+    }
+
+private:
+    std::vector<float> m_line;
+    uint32_t m_at = 0;
+};
+
+// The room behind the LR1 class: after the pre-delay a group of early reflections spread over
+// the room's size, and a dense tail that dies away over the decay time; the room's low-pass
+// and high-pass shape both. NOTE: the console's network is unknown; the times, gains and
+// frequencies are its parameters.
 class Reverb {
 public:
-    static constexpr int kLines = 8;
     void Set(const ReverbParams& p) {
         const float decay = std::clamp(p.decaySeconds_28, 0.05f, 30.0f);
-        for (int i = 0; i < kLines; ++i)
+        float energy = 0.0f;
+        for (int i = 0; i < kLines; ++i) {
             m_feedback[i] = std::pow(10.0f, -3.0f * float(kLengths[i]) / (decay * kSampleRate));
-        const float cutoff = std::clamp(p.damping_30 * 20000.0f, 500.0f, 20000.0f);
-        m_damping = std::exp(-kTwoPi * cutoff / kSampleRate);
-        m_delay = std::min<uint32_t>(uint32_t(std::max(p.earlyDelay_14, 0.0f) * kSampleRate), kPreDelay - 1);
-        m_input = p.inputGain_10;
+            energy += 1.0f / (1.0f - m_feedback[i] * m_feedback[i]) / kLines;
+        }
+        // The tail is as loud for a long decay as for a short one.
+        // NOTE: assumed; the presets give long rooms no lower late gain than short ones.
+        m_late = p.lateGain_2C / std::sqrt(energy);
+        m_gain = p.gain_10;
         m_early = p.earlyGain_1C;
-        m_late = p.lateGain_2C;
+        m_preDelay = Frames(p.preDelay_14, kPreDelay - 1);
+        for (int side = 0; side < 2; ++side)
+            for (int i = 0; i < kReflections; ++i)
+                m_reflections[side][i] =
+                    m_preDelay + Frames(kReflectionTimes[side][i] * p.earlySize_18, kPreDelay - 1 - m_preDelay);
+        m_earlyDiffusion = std::clamp(p.earlyDiffusion_20, 0.0f, 0.75f);
+        m_lateDiffusion = std::clamp(p.lateDiffusion_34, 0.0f, 1.0f) * 0.7f;
+        for (OnePole& filter : m_damping) filter.SetCutoff(p.damping_30 * 20000.0f);
+        for (int side = 0; side < 2; ++side) {
+            m_earlyLowPass[side].SetCutoff(p.earlyLowPass_24 * 20000.0f);
+            m_lowPass[side].SetCutoff(p.lowPass_38 * 20000.0f);
+            m_highPass[side].SetCutoff(p.highPass_3C * 20000.0f);
+        }
+        m_highPassOn = p.highPass_3C > 0.0f;
     }
+
     // Two decorrelated outputs, for the left and right half of the room.
     void Process(const float* in, float* left, float* right, uint32_t frames) {
         for (uint32_t i = 0; i < frames; ++i) {
-            m_pre[m_preAt] = in[i] * m_input + 1.0e-20f;
-            const float delayed = m_pre[(m_preAt + kPreDelay - m_delay) % kPreDelay];
-            m_preAt = (m_preAt + 1) % kPreDelay;
+            m_pre[m_at] = in[i] * m_gain + 1.0e-20f;
+            float out[2];
+            for (int side = 0; side < 2; ++side) {
+                float sum = 0.0f;
+                for (int r = 0; r < kReflections; ++r) sum += Delayed(m_reflections[side][r]) * kReflectionGains[r];
+                sum = m_earlyLowPass[side].LowPass(sum);
+                for (Diffuser& diffuser : m_earlyDiffusers[side]) sum = diffuser.Process(sum, m_earlyDiffusion);
+                out[side] = sum * m_early;
+            }
+
+            float feed = Delayed(m_preDelay);
+            for (Diffuser& diffuser : m_lateDiffusers) feed = diffuser.Process(feed, m_lateDiffusion);
             float taps[kLines];
             float sum = 0.0f;
             for (int l = 0; l < kLines; ++l) {
-                const float out = m_lines[l][m_at[l]];
-                m_low[l] = out + (m_low[l] - out) * m_damping;
-                taps[l] = m_low[l] * m_feedback[l];
+                taps[l] = m_damping[l].LowPass(m_lines[l][m_lineAt[l]]) * m_feedback[l];
                 sum += taps[l];
             }
             sum *= 2.0f / kLines;  // Householder feedback matrix
             for (int l = 0; l < kLines; ++l) {
-                m_lines[l][m_at[l]] = taps[l] - sum + delayed;
-                m_at[l] = (m_at[l] + 1) % uint32_t(m_lines[l].size());
+                m_lines[l][m_lineAt[l]] = taps[l] - sum + feed;
+                m_lineAt[l] = (m_lineAt[l] + 1) % kLengths[l];
             }
-            const float early = delayed * m_early;
-            left[i] = early + (taps[0] - taps[2] + taps[4] - taps[6]) * 0.5f * m_late;
-            right[i] = early + (taps[1] - taps[3] + taps[5] - taps[7]) * 0.5f * m_late;
+            out[0] += (taps[0] - taps[2] + taps[4] - taps[6]) * 0.5f * m_late;
+            out[1] += (taps[1] - taps[3] + taps[5] - taps[7]) * 0.5f * m_late;
+
+            for (int side = 0; side < 2; ++side) {
+                out[side] = m_lowPass[side].LowPass(out[side]);
+                if (m_highPassOn) out[side] -= m_highPass[side].LowPass(out[side]);
+            }
+            left[i] = out[0];
+            right[i] = out[1];
+            m_at = (m_at + 1) % kPreDelay;
         }
     }
 
 private:
-    static constexpr uint32_t kPreDelay = 24000;
+    static constexpr int kLines = 8, kReflections = 8;
+    static constexpr uint32_t kPreDelay = 65536;
     static constexpr uint32_t kLengths[kLines] = {1433, 1601, 1867, 2053, 2251, 2399, 2617, 2797};
+    // Where the reflections of the two sides come within the room's size (denser towards the
+    // end) and how strong they are (together as loud as one).
+    static constexpr float kReflectionTimes[2][kReflections] = {
+        {0.0f, 0.171f, 0.317f, 0.453f, 0.587f, 0.719f, 0.853f, 0.967f},
+        {0.0f, 0.139f, 0.281f, 0.421f, 0.547f, 0.683f, 0.811f, 1.0f}};
+    static constexpr float kReflectionGains[kReflections] = {0.52f,  0.46f,  -0.41f, 0.36f,
+                                                             -0.32f, 0.27f, 0.22f,  -0.17f};
+
+    static uint32_t Frames(float seconds, uint32_t most) {
+        return std::min(uint32_t(std::max(seconds, 0.0f) * kSampleRate), most);
+    }
+    float Delayed(uint32_t frames) const { return m_pre[(m_at + kPreDelay - frames) % kPreDelay]; }
+
     std::vector<float> m_pre = std::vector<float>(kPreDelay);
+    uint32_t m_at = 0, m_preDelay = 0;
+    uint32_t m_reflections[2][kReflections] = {};
+    Diffuser m_earlyDiffusers[2][2] = {{Diffuser(241), Diffuser(83)}, {Diffuser(263), Diffuser(71)}};
+    Diffuser m_lateDiffusers[4] = {Diffuser(142), Diffuser(107), Diffuser(379), Diffuser(277)};
     std::array<std::vector<float>, kLines> m_lines = [] {
         std::array<std::vector<float>, kLines> lines;
         for (int i = 0; i < kLines; ++i) lines[i].resize(kLengths[i]);
         return lines;
     }();
-    std::array<uint32_t, kLines> m_at{};
-    std::array<float, kLines> m_low{}, m_feedback{};
-    uint32_t m_preAt = 0, m_delay = 0;
-    float m_damping = 0.0f, m_input = 1.0f, m_early = 0.0f, m_late = 1.0f;
+    std::array<uint32_t, kLines> m_lineAt{};
+    std::array<float, kLines> m_feedback{};
+    std::array<OnePole, kLines> m_damping;
+    OnePole m_earlyLowPass[2], m_lowPass[2], m_highPass[2];
+    bool m_highPassOn = false;
+    float m_gain = 1.0f, m_early = 0.0f, m_late = 1.0f, m_earlyDiffusion = 0.0f, m_lateDiffusion = 0.0f;
 };
 
 // ---- speakers --------------------------------------------------------------------------------
