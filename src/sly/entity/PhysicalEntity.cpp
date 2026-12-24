@@ -677,9 +677,10 @@ bool PhysicalEntity::HandleScriptedContact(const void* event, ScriptedEntity* ot
 
     const auto* otherDef = static_cast<const ScriptedEntityDef*>(other->def);
     if (otherDef && (otherDef->damageFlags & kDefDamage_PostContact)) {
-        // NOTE: the console passes the other body as the argument; a body
-        // pointer does not fit the 32-bit message argument here.
-        PostToListeners(this, kListen_ProjectileContact, kMsg_ProjectileContact, 0);
+        // The argument tells which body was hit: its address, here the low
+        // half of it, as HitCounterActor keeps for the part it counts for.
+        PostToListeners(this, kListen_ProjectileContact, kMsg_ProjectileContact,
+                        uint32_t(reinterpret_cast<uintptr_t>(otherBody)));
     }
     if (!(hit.source->flags & kEnt_Alive))
         hit.source = this;

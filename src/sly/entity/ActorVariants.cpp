@@ -249,7 +249,7 @@ HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& des
     const auto* counterDef = static_cast<const HitCounterActorDef*>(def);
     const uint32_t index = uint32_t(counterDef->field_144);
     if (parts && index < parts->Count())
-        key = uint32_t(reinterpret_cast<uintptr_t>((*parts)[index].body));   // NOTE: a 32-bit pointer on the console
+        key = uint32_t(reinterpret_cast<uintptr_t>((*parts)[index].body));   // as the projectile's contact message names it
     EntityJoinListenerGroup(this, 0x5924BAFAu, true);
     EntitySetState(this, 0, 0);
 }
@@ -331,14 +331,13 @@ bool HitCounterActor::PostUpdate(float dt)
     case 0: {
         const bool wasCounting = count > 0.0f;
         const float oldDirection = sign(targetCount, count);
-        if (counterFlags & kCounter_ShieldedHit) {
-            if (hits != 0)
-                targetCount = std::min(targetCount + perHit * float(hits), maxCount);
-            else
-                targetCount = std::max(targetCount - decayRate * dt, 0.0f);
-        } else {
+        // A crack shot fills it at once; other hits add up and run back in between.
+        if (counterFlags & kCounter_ShieldedHit)
             targetCount = maxCount;
-        }
+        else if (hits != 0)
+            targetCount = std::min(targetCount + perHit * float(hits), maxCount);
+        else
+            targetCount = std::max(targetCount - decayRate * dt, 0.0f);
         const float direction = sign(targetCount, count);
         count = std::max(std::min(count + fillRate * dt * direction, targetCount), 0.0f);
         showRatio();
@@ -897,8 +896,19 @@ void ActorB17990::SetPressButtons(uint32_t buttons)
 }
 
 // @func 0x001DB9C8 ActorB17990::ResetState
+// NOTE: PC guard. The console resets the mover under the hands of whoever holds
+// it and never tells him: grabbing a penguin of IceAge's 'Squeeze the Penguins' in
+// the one frame between being counted and being moved away left Murray hugging
+// nothing for good. A user is let go first, as at the end of Update.
 void ActorB17990::ResetState()
 {
+    if (Entity* user = InteractionUser(EntityInteraction(this))) {
+        constexpr uint32_t kUserComponentOn = 0x10000000u;   // flags25C bit 28, set by InteractionEnd
+        const int state = GetState(0);
+        if (state == 5 || state == 6)
+            user->GetComponent0D()->SetOption((flags25C & kUserComponentOn) != 0);
+        StopUsing(true);   // leaves the user's interaction state too
+    }
     points = 0.0f;
     EntitySetState(this, 0, 1);
     InteractionSetOffer(EntityInteraction(this), 0);
