@@ -161,13 +161,14 @@ void AnimLayer::Play(HkaAnimationBinding* binding, float speed, float blendTime,
             return;
     }
 
-    // A normal clip replaces what plays: every other control eases out.
+    // A normal clip replaces what plays: every other control eases out over
+    // the blend time, also one that was stopped just before (Stop alone would
+    // cut it off with the next step).
     if (binding->blendHint != HkaAnimationBinding::kBlend_Additive) {
         for (int i = 0; i < skeleton->controlCount; ++i) {
             HkaAnimationControl* c = skeleton->controls[i];
-            if (c->easeStatus > HkaAnimationControl::kEase_EasedIn)
-                continue;
-            c->easeT = 1.0f - c->easeT;
+            if (c->easeStatus <= HkaAnimationControl::kEase_EasedIn)
+                c->easeT = 1.0f - c->easeT;
             c->easeInvDuration = EaseInvDuration(blendTime);
             c->easeStatus = c->easeT == 1.0f ? HkaAnimationControl::kEase_EasedOut
                                              : HkaAnimationControl::kEase_EasingOut;
