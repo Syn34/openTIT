@@ -36,11 +36,19 @@ void EntitySetDirectorState(Entity* entity, uint32_t state);
 void CharacterPlayAnim(EntityComponent* character, const char* anim);
 void EntityPlayAnim(Entity* entity, const char* anim);
 
+// How a rule plays its sound.
+struct RuleSound {
+    uint32_t attachType = 0;        // see Entity::PlaySound
+    uint32_t part = 0;              // bone or object name, 0: the entity itself
+    bool useSurface = false;
+    uint32_t layer = 0;             // animation layer a sound attached to the animation ends with
+    uint32_t exclusiveGroup = 0;    // one sound of a group at a time
+    int32_t exclusivePriority = 0;  // only a higher one replaces the group's sound
+};
 // Plays a sound for a rule: 2D (0x0044A374) without an entity, else on the
-// entity (0x000DB348) with the attach type and part name; the request's
-// buses are reset afterwards (0x00440AC4 / 0x00440A40).
-void PlayRuleSound(Entity* entity, audio::SoundName* sound, uint32_t attachType, uint32_t part,
-                   bool useSurface);
+// entity (0x000DB348); the request's buses are reset afterwards (0x00440AC4 /
+// 0x00440A40).
+void PlayRuleSound(Entity* entity, audio::SoundName* sound, const RuleSound& play);
 
 // Director scripts: 0x000DCD20 (play, returns the script instance), 0x00129CB8
 // (attach to the character), 0x00129C18 (stop the character's script).

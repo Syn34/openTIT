@@ -40,11 +40,13 @@ void CharacterPlayAnim(EntityComponent* character, const char* anim)
     static_cast<components::AnimComponent*>(character)->PlayAnimByName(1.0f, 0.25f, 0.0f, 0.0f, anim, 0, false, -1);
 }
 void EntityPlayAnim(Entity* entity, const char* anim) { entity->PlayClipByName(1.0f, 0.25f, 0.0f, anim, 0, false); }
-void PlayRuleSound(Entity* entity, audio::SoundName* sound, uint32_t attachType, uint32_t part, bool useSurface)
+void PlayRuleSound(Entity* entity, audio::SoundName* sound, const RuleSound& play)
 {
     audio::SoundParams params;
+    params.exclusiveGroup = play.exclusiveGroup;
+    params.exclusivePriority = play.exclusivePriority;
     if (entity)
-        entity->PlaySound(sound, &params, attachType, part, useSurface, true, 0);
+        entity->PlaySound(sound, &params, play.attachType, play.part, play.useSurface, true, play.layer);
     else
         audio::PlaySoundWithParams(sound, &params);
     audio::SetRequestBusA(params, nullptr);

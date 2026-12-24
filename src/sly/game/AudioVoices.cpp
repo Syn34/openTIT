@@ -329,6 +329,22 @@ bool TrackExclusiveVoice(VoiceId id, uint32_t key, int32_t priority)
     return true;
 }
 
+namespace {
+// Whether a silenced voice of the sound waits at this place for the listener to come near.
+bool WaitsSilenced(const SoundDef* def, const float* position)
+{
+    constexpr float kSamePlace = 1.0f;   // metres
+    for (VoiceId id : Voices().Ids()) {
+        const Voice* voice = Voices().Find(id);
+        if (voice && voice->culled && voice->def == def &&
+            DistanceSq(position, {voice->position[0], voice->position[1], voice->position[2], 0.0f}) <
+                kSamePlace * kSamePlace)
+            return true;
+    }
+    return false;
+}
+} // namespace
+
 // @func 0x00444610 StartVoice
 VoiceId StartVoice(SoundDef* def, const SoundParams* params)
 {
@@ -364,8 +380,14 @@ VoiceId StartVoice(SoundDef* def, const SoundParams* params)
     AudioBus* emitter = params->busA;
     if (positional) {
         doppler = (flags & kPlay_Doppler) != 0;
-        if (!def->persistent &&
-            def->cullDistance * def->cullDistance < DistanceSq(params->position, g_listener.translation))
+        const bool tooFar =
+            def->cullDistance * def->cullDistance < DistanceSq(params->position, g_listener.translation);
+        if (!def->persistent && tooFar)
+            return 0;
+        // NOTE: PC guard. An animation starts its looping sound anew on every pass; out of
+        // hearing the console silences each of them and keeps it, and they all sound at once
+        // when the player comes near (the torture racks of Japan's prison).
+        if (def->persistent && tooFar && group == 0 && WaitsSilenced(def, params->position))
             return 0;
         if (!emitter && def->zoned)
             emitter = FindSoundVolumeAt(params->position);

@@ -248,25 +248,33 @@ void RPlaySndSFXClone(KRef* ref, KnowledgeData* list)
 // @func 0x003941F4 RPlaySndSFX::Execute
 bool RPlaySndSFXExecute(KRef* ref, KnowledgeData* list)
 {
-    enum { kSndName, kPart, kUseDefaultSndLib, kIs3DSnd, kUseSurfaceData, kAttachType, kAttachTypePlayer };
+    enum {
+        kSndName, kPart, kUseDefaultSndLib, kIs3DSnd, kUseSurfaceData, kAttachType, kAttachTypePlayer, kLayer,
+        kExclusivityGroup, kExclusivityGroupPriority
+    };
     auto* sound = static_cast<audio::SoundName*>(RuntimeOf(ref, list)->payload.object);
-    uint32_t attachType = ResultValue(ref, kAttachType).u;
-    const uint32_t part = ResultValue(ref, kPart).u;
-    const bool useSurface = ResultValue(ref, kUseSurfaceData).b;
     if (!audio::SoundNameHasDef(sound))
         return false;
+    RuleSound play;
+    play.attachType = ResultValue(ref, kAttachType).u;
+    play.part = ResultValue(ref, kPart).u;
+    play.useSurface = ResultValue(ref, kUseSurfaceData).b;
+    play.layer = ResultValue(ref, kLayer).u;
+    play.exclusiveGroup = ResultValue(ref, kExclusivityGroup).u;
+    play.exclusivePriority = ResultValue(ref, kExclusivityGroupPriority).i;
     Entity* target = list->owner;
-    if (!target) {
-        PlayRuleSound(nullptr, sound, 0, 0, false);
-        return false;
-    }
-    if (part)
-        if (Entity* child = target->FindDescendant(part))
+    if (target) {
+        // A part that is an entity of its own plays the sound itself.
+        Entity* child = play.part ? target->FindDescendant(play.part) : nullptr;
+        if (child) {
             target = child;
-    const uint32_t playerAttach = ResultValue(ref, kAttachTypePlayer).u;
-    if (playerAttach && (target->classBits & kClass_Player))
-        attachType = playerAttach;
-    PlayRuleSound(target, sound, attachType, part, useSurface);
+            play.part = 0;
+        }
+        const uint32_t playerAttach = ResultValue(ref, kAttachTypePlayer).u;
+        if (playerAttach && (target->classBits & kClass_Player))
+            play.attachType = playerAttach;
+    }
+    PlayRuleSound(target, sound, play);
     return false;
 }
 
