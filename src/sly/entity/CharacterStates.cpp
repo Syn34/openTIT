@@ -962,7 +962,11 @@ void FilterVisibleHighlights(Character* c, ClimbHighlightCandidate* list, ClimbH
         std::copy(list, list + kClimbHighlightCount, visible);
         return;
     }
+    // The console asks for the body only once there is a candidate: Bentley of the hideout, the player while
+    // 'Up In Smoke' begins, has none (PC: nothing is shown for him if a candidate is left over).
     auto* physics = static_cast<components::PhysicsComponent*>(c->GetComponent00());
+    if (!list[0].spline || !physics)
+        return;
     const ape::Vec3 center = physics->BodyCenter();
     const uint32_t filter = (physics->filterInfo & 0xFFFF0000u) | kHighlightCollisionLayer;
     const float stopShort = objects::g_characterClimbHighlightsOccludeDistMin.Get();
