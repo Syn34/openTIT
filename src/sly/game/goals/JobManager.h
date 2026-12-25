@@ -708,6 +708,9 @@ public:
     const char* failMessage = nullptr;   // +0x58 message of a failed goal waiting for the fail screen
     uint32_t failPlayer = 0;         // +0x5C player that failed it
     uint32_t trackedGoalId = 0;      // +0x60 goal to track after loading, 0 = first open goal
+    // PC: the job goes on from a save of the player's: its goal starts as it does when the level restarts from
+    // the last checkpoint, without the scenes that open it (they would carry him off the checkpoint).
+    bool resumePlayersSave = false;
     uint32_t flags = 0;              // +0x64 bit 29: a request is pending, bit 30: goals being cleared
 
     // Removes and deletes every goal of the player's goal list (hiding the

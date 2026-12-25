@@ -601,6 +601,7 @@ public:
     uint8_t Update(int player, const GameEvent& e) override;
     void OnLevelLoaded() override;
     void Reset(bool fromSave, int status) override;
+    void MarkOpened() override;
     void ResetHints(bool stopHintScript) override;
     void PrepareScripts() override;
     void ReapplyHints(Goal* owner) override;

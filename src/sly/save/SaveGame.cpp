@@ -318,6 +318,8 @@ int SlotNumber(const std::string& folder)
     return static_cast<int>(std::strtoul(folder.c_str() + prefix, nullptr, 10));
 }
 
+bool g_loadedPlayersSave = false;   // the save read last is one of the player's slots
+
 // Remembers the player's slot used last. The autosave and the settings go to
 // folders of their own and do not change it.
 void RememberSaveFolder(const std::string& folder)
@@ -360,6 +362,8 @@ bool CheckSettingsLoadStatus(const std::string& folder)
 bool LoadFileStep(const char* fileName)
 {
     std::memset(g_buffer, 0, sizeof(g_buffer));
+    if (std::strcmp(fileName, kGameFile) == 0)
+        g_loadedPlayersSave = SlotNumber(g_step.folder) >= 0;
     return ReadFile(SaveRoot() / g_step.folder / fileName, g_buffer, g_step.fileSize);
 }
 
@@ -969,6 +973,7 @@ SaveSlotInfo ReadSaveSlot(int slot)
 }
 
 void ChooseSaveSlot(int slot) { g_chosenFolder = SlotFolder(slot); }
+bool LoadedPlayersSave() { return g_loadedPlayersSave; }
 int LastSaveSlot() { return SlotNumber(g_currentFolder) + 1; }
 
 void ForgetSaveSlot()

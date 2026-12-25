@@ -263,6 +263,9 @@ public:
     // slot 6 (+0x18): resets the goal, `fromSave` takes the status from the
     // job's save word; `status` -1 picks it from the flags.
     virtual void Reset(bool fromSave, int status);
+    // PC: the goal's opening scripts have been seen; the next Reset() leaves
+    // those that only play once alone, as it does when the level restarts.
+    virtual void MarkOpened();
     // slot 7 (+0x1C)
     virtual void ResetHints(bool stopHintScript);
     // slot 8 (+0x20)

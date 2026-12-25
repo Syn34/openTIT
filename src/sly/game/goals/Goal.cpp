@@ -379,6 +379,14 @@ void Goal::Reset(bool fromSave, int requested)
     }
 }
 
+void Goal::MarkOpened()
+{
+    for (const int slot : {kScripts_Active, kScripts_ActiveIdle}) {
+        for (uint32_t i = 0; i < ScriptCount(scripts[slot]); ++i)
+            ScriptAt(scripts[slot], i)->flags |= kScript_Started;
+    }
+}
+
 // @func 0x00325A30 Goal::ResetHints
 void Goal::ResetHints(bool stopHintScript)
 {

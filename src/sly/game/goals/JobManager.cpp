@@ -28,6 +28,8 @@
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/hud/HudHideoutMenu.h"
 
+#include <chrono>
+#include <thread>
 #include <cstdio>
 #include <vector>
 #include <cstring>
@@ -749,6 +751,10 @@ void JobManager::SelectGoal(Goal* goal, bool keepPlayers, bool requestLevel)
         }
         goal->SetFlags(goal->flags & ~kGoalFlag_LockMask);
         trackedGoal = goal;
+        if (resumePlayersSave) {
+            goal->MarkOpened();
+            resumePlayersSave = false;
+        }
         goal->Reset(true, -1);
         if (keepPlayers)
             break;
@@ -1130,8 +1136,12 @@ uint32_t JobManager::CompleteRunningJob()
 // @func 0x002E0C38 JobManager::UpdatePendingStart
 void JobManager::UpdatePendingStart()
 {
+    using Clock = std::chrono::steady_clock;
+    constexpr auto kShowLoadingAfter = std::chrono::milliseconds(1500);
+    constexpr auto kLoadStep = std::chrono::milliseconds(8);   // spent on the files per frame at most
     constexpr uint32_t kHud_Loading = ape::NameHash("TipLoading");  // NOTE: element name unknown
     constexpr uint64_t kClass_JobStarter = 0x20000;
+    static Clock::time_point pendingSince;
     auto goalToPlay = [this]() -> Goal* {
         if (trackedGoal)
             return trackedGoal;
@@ -1145,26 +1155,28 @@ void JobManager::UpdatePendingStart()
     };
 
     if (streamFlags & (1u << 29)) {
+        // PC: the console waits for its loading element to be up before it goes on, and advances one file a
+        // frame. Here the files are there almost at once, so the job starts right away, and the element only
+        // comes up if it takes longer after all.
         if (pendingKind == 1) {
-            // Streaming the files while the loading element comes up.
+            pendingSince = Clock::now();
+            pendingKind = 2;
+        }
+        if (Clock::now() - pendingSince > kShowLoadingAfter) {
+            const hud::HudObject* loading = hud::Find(kHud_Loading);
+            if (loading && (!loading->object || !hud::ObjectVisible(loading->object)))
+                hud::ShowTextByName(-1.0f, kHud_Loading, nullptr, true);
+        }
+        if (pendingKind == 2) {
             if (pendingJob->loadState == Episode::kLoad_None)
                 pendingJob->StartLoading();
-            else if (pendingJob->loadState == Episode::kLoad_Loading)
+            for (const auto start = Clock::now(); pendingJob->loadState == Episode::kLoad_Loading;) {
                 pendingJob->UpdateLoading();
-            hud::HudObject* loading = hud::Find(kHud_Loading);
-            if (!loading) {
-                pendingKind = 2;
-            } else if (!loading->object || !hud::ObjectVisible(loading->object)) {
-                hud::ShowTextByName(-1.0f, kHud_Loading, nullptr, true);
-            } else {
-                const uint32_t state = loading->animState >> 1;
-                if (state == 3 || state == 2)
-                    pendingKind = 2;
+                if (pendingJob->loadState != Episode::kLoad_Loading || Clock::now() - start > kLoadStep)
+                    break;
+                std::this_thread::yield();
             }
-        } else if (pendingKind == 2) {
-            if (pendingJob->loadState == Episode::kLoad_Loading) {
-                pendingJob->UpdateLoading();
-            } else {
+            if (pendingJob->loadState != Episode::kLoad_Loading) {
                 StartJobFromHub(pendingJob, pendingValue, (streamFlags & (1u << 31)) != 0,
                                 (streamFlags & (1u << 30)) != 0, false, false, false, false);
                 if (Goal* goal = goalToPlay()) {
@@ -1173,7 +1185,8 @@ void JobManager::UpdatePendingStart()
                 }
                 pendingKind = 3;
             }
-        } else if (pendingKind == 3) {
+        }
+        if (pendingKind == 3) {
             Goal* goal = goalToPlay();
             bool streamed = true;
             if (goal) {

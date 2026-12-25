@@ -1402,10 +1402,12 @@ void SlyGame::ResumeSavedGame()
     if (jobs) {
         bool started = false;
         if (progress.lastEpisodeName != 0) {
+            jobs->resumePlayersSave = LoadedPlayersSave();
             started = jobs->StartJobFromHubByName(progress.lastEpisodeName, progress.lastGoalName, false, false,
                                                   true, false, true);
         }
         if (!started) {
+            jobs->resumePlayersSave = false;
             if (progress.lastLevel != 0 && jobs->HasJob(progress.lastLevel)) {
                 jobs->SelectJobByValue(progress.lastJobId);
                 RequestLevel(progress.lastLevel, false);

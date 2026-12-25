@@ -274,6 +274,16 @@ void GoalGroup::Reset(bool fromSave, int requested)
     }
 }
 
+void GoalGroup::MarkOpened()
+{
+    Goal::MarkOpened();
+    for (Goal* child = firstChild; child; child = child->nextGoal) {
+        child->MarkOpened();
+        if (mode == kMode_Sequence)
+            break;   // the others have not been reached
+    }
+}
+
 // @func 0x003274D0 GoalGroup::ResetHints
 void GoalGroup::ResetHints(bool stopHintScript)
 {

@@ -60,6 +60,8 @@ SaveSlotInfo ReadSaveSlot(int slot);
 void ChooseSaveSlot(int slot);
 // The player's slot used last (saved or loaded), 0 if none.
 int LastSaveSlot();
+// The game loaded last was saved by the player (not the autosave).
+bool LoadedPlayersSave();
 
 int32_t SaveGameToList(const void* data, size_t size);
 int32_t LoadGameFromList(void* out);
