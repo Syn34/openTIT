@@ -264,8 +264,8 @@ void DrawLightTextureFromInside(const ApeProjectorFrame& frame, const LightTextu
 }
 
 // @func 0x00572908 BeginDecalPass
-// Decals are drawn on the receivers' own triangles: equal depth without
-// writes, alpha blended, the six user clip planes on (constants 0x21..0x26
+// Decals are drawn on the receivers' own triangles, without depth writes,
+// alpha blended, the six user clip planes on (constants 0x21..0x26
 // hold the projector's planes).
 void BeginDecalPass()
 {
@@ -275,7 +275,10 @@ void BeginDecalPass()
                                 Clip::GreaterEqual, Clip::GreaterEqual);
     cmd.SetDepthMask(false);
     cmd.SetDepthTestEnable(agl::GetRenderState().depthEnabled);
-    cmd.SetDepthFunc(CompareFunc::Equal);
+    // NOTE: the console tests for equal depth. A PC's graphics card does not promise the same depth for the same
+    // triangle from two different programs (the decal came out in stripes that crawl with the camera), so the
+    // decal's fragment program compares with the depth image itself, with a little room (BindDecalConstants).
+    cmd.SetDepthFunc(CompareFunc::Always);
     using agl::gpu::BlendFactor;
     cmd.SetBlendEnable(true);
     cmd.SetBlendFunc(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha, BlendFactor::SrcAlpha,
@@ -284,13 +287,15 @@ void BeginDecalPass()
 }
 
 // @func 0x00572728 BindDecalConstants
-// The decal's texture on unit 0 (border addressing outside the projection)
-// and its vertex constants: colour (8), depth cut (9) and the projector's
-// planes in the frame's clip space (0x21..0x26).
+// The decal's texture on unit 0 (border addressing outside the projection),
+// the depth image on unit 1 (PC: see BeginDecalPass) and its vertex
+// constants: colour (8), depth cut (9) and the projector's planes in the
+// frame's clip space (0x21..0x26).
 void BindDecalConstants(const ApeDecalDraw& draw)
 {
     agl::gpu::CommandList& cmd = agl::Cmd();
     agl::BindTexture(ProjectorImage(draw.texture), 0, 0);
+    agl::BindTexture(agl::GetEyeDepthImage(), 1, 0);
     cmd.SetTextureAddress(0, agl::gpu::TextureWrap::Border, agl::gpu::TextureWrap::Border,
                           agl::gpu::TextureWrap::ClampToEdge, 0, 0, 0);
     cmd.SetVertexProgramConstants(8, 4, draw.color);

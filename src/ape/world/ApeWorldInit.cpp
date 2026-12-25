@@ -94,9 +94,10 @@ bool InitWorldDebugMaterials()
     debug.counts[0] = debug.counts[1] = debug.counts[2] = 0;
     agl::AglMaterial* material = agl::AglMaterial::CreateWithClass(debug.lineClass);
     debug.material = material;
-    // Depth tested for equality without writes, alpha blended.
+    // Drawn over the receivers' own triangles without writes, alpha blended.
+    // NOTE: the console tests for equal depth; see BeginDecalPass.
     material->depthTest = false;
-    material->depthFunc = agl::gpu::CompareFunc::Equal;
+    material->depthFunc = agl::gpu::CompareFunc::Always;
     material->blendDst = agl::gpu::BlendFactor::OneMinusSrcAlpha;
     material->blendEnable = true;
     material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;

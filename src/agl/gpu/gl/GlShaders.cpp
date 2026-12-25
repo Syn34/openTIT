@@ -357,6 +357,11 @@ void main()
     color *= min(clamp(place.z / fc[4].x, 0.0, 1.0), clamp((1.0 - place.z) / fc[4].y, 0.0, 1.0));
 #endif
 #elif defined(FS_DECAL)
+    // Only on the surface that is seen: the depth image (unit 1) holds this triangle's depth, give or
+    // take the rounding of the program that drew it.
+    float slack = 0.5 * fwidth(gl_FragCoord.z) + 4e-6;
+    if (abs(texelFetch(uTexture1, ivec2(gl_FragCoord.xy), 0).r - gl_FragCoord.z) > slack)
+        discard;
     vec4 at = vec4(vPosition, 1.0);
     vec4 place = vec4(dot(vc[4], at), dot(vc[5], at), dot(vc[6], at), dot(vc[7], at));
     place.xyz /= place.w;
