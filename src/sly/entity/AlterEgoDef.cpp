@@ -163,9 +163,11 @@ EntityDef* CreateAlterEgoDef(ape::xml::XmlElement* root, ape::xml::XmlElement* e
 // description's field_28; not identified, so null here.
 Entity* AlterEgoDef::Spawn(EntityPlacement* placement)
 {
+    constexpr uint32_t kDeath_IsAnimated = 1u << 26;   // the attribute "IsAnimated"
+    const bool isAnimated = (deathFlags & kDeath_IsAnimated) != 0;
     objects::AlterEgoInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
-                                       ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false, false,
-                                       true, false, true, false, false, 0, 0xFF, 0);
+                                       ape::world::kWorldIdentity, ape::world::kWorldUnitScale, isAnimated, false,
+                                       false, true, false, true, false, false, 0, 0xFF, 0);
     placement->FillInstanceDesc(desc);
     AlterEgoEntity* alterEgo = new AlterEgoEntity(desc);
     alterEgo->OnSpawn();

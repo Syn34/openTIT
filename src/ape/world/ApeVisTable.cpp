@@ -68,6 +68,9 @@ void LinkVisRecord(uint16_t index)
 void AllocVisRecord(ApeRenderObj& obj)
 {
     ApeVisTable& table = GetVisTable();
+    // NOTE: the console lets the two kinds run into each other when the table is full; here the object is not drawn.
+    if (table.geomCount >= table.emitterNext)
+        return;
     uint16_t index;
     if (obj.GetType() == kObjType_GeomInstance)
         index = table.geomCount++;

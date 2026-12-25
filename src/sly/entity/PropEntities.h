@@ -327,7 +327,7 @@ public:
     // scripts stay when they finish (0x00177078 / 0x001771DC).
     void PlayScript1A0(uint32_t scriptName);
     void PlayScript1A4(uint32_t scriptName);
-    // Whether the script of the running instance `script` handles the
+    // Whether the running state of the instance `script` handles the
     // event `eventName` (0x0017A2C8).
     bool ScriptHasEvent(uint32_t eventName, const void* script) const;
     bool Release(bool kill) override;                 // slot 10

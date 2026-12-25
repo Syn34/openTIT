@@ -39,9 +39,10 @@ void AlterEgoEntity::PlayScript1A4(uint32_t scriptName)
 bool AlterEgoEntity::ScriptHasEvent(uint32_t eventName, const void* script) const
 {
     const auto* instance = static_cast<const ape::ApeAnimScriptInstance*>(script);
-    if (!instance || !instance->GetScript())
+    if (!instance || !instance->GetState())
         return false;
-    ape::AnimScriptEventMap* events = instance->GetScript()->GetEvents();
+    // Only the running state counts: the scripts listen in some of their states.
+    ape::AnimScriptEventMap* events = instance->GetState()->GetEvents();
     return events && events->Find(eventName) != nullptr;
 }
 

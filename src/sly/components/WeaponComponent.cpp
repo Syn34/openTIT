@@ -145,6 +145,8 @@ WeaponComponent::~WeaponComponent()
         target->Release(false);
         target = nullptr;
     }
+    for (entity::Entity* shot : shots)
+        shot->Release(false);
     if (attached && (attached->flags & entity::kEnt_Alive))
         attached->Release(true);
     attached = nullptr;
@@ -173,10 +175,13 @@ void WeaponComponent::Update(float dt)
         return;
     // Finished projectiles leave the count.
     for (uint32_t i = 0; i < shots.Count();) {
-        if (ProjectileFinished(shots[i]))
-            shots.RemoveAt(i);
-        else
+        entity::Entity* const shot = shots[i];
+        if (shot->IsAlive() && !ProjectileFinished(shot)) {
             ++i;
+            continue;
+        }
+        shots.RemoveAt(i);
+        shot->Release(false);
     }
     timer = ape::Clamp(timer + dt, 0.0f, interval);
     if (interval <= 0.0f)
@@ -402,8 +407,12 @@ void WeaponComponent::TrackShot(entity::Entity* shot)
     if (!shot)
         return;
     ProjectileSetTag(shot, projectileTag);
-    if (maxShots != 0)
-        shots.PushBack(shot);
+    if (maxShots == 0)
+        return;
+    // NOTE: the console keeps no reference: a shot that is gone before the next look at it stays counted for as
+    // long as its memory seems to be a live one, and enough of them stop the weapon for good.
+    shot->AddRef();
+    shots.PushBack(shot);
 }
 
 // @func 0x00295268 WeaponComponent::Fire
