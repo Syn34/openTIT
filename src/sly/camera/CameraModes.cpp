@@ -1004,13 +1004,16 @@ void DefaultCameraMode::UpdateFocus(float dt)
                 mode <= components::kPhysMode_WallClimb) {
                 settled = true;
             } else if (target->GetState(0) == 1) {
-                // Layer 0 state 1, with flags in its state data that release
-                // the height (NOTE: their meaning is unknown).
+                // In the air. Only the character's own jump (bit 31 of the
+                // move flags) keeps the height; falls and launches take the
+                // camera along, as do two more flags (NOTE: their meaning is
+                // unknown).
                 bool follow = followHeight;
                 if (const uint8_t* data = target->StateData(0)) {
                     uint32_t stateFlags;
                     std::memcpy(&stateFlags, data + 0x30, sizeof(stateFlags));
-                    follow = follow || (stateFlags & (0x80000000u | 0x8000u | 0x400u)) != 0;
+                    constexpr uint32_t kOwnJump = 0x80000000u;
+                    follow = follow || !(stateFlags & kOwnJump) || (stateFlags & (0x8000u | 0x400u)) != 0;
                 }
                 follow = follow || target->GetState(1) == 2;
                 follow = follow || (target->classBits & 0x100000u) != 0;
