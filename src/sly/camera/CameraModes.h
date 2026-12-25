@@ -250,8 +250,12 @@ public:
     // at the previous view (slot 8, 0x00105F90).
     void ActivateFrom(const CameraViewState& previous) override;
     // Starts behind the target at the home pitch, from the camera's current
-    // field of view (slot 7, 0x00104F80).
+    // field of view (slot 7, 0x00104F80); after StartToward it looks that way
+    // instead.
     void Activate() override;
+    // PC: the next Activate() looks along `direction` (its pitch is not taken)
+    // rather than the way the target faces.
+    void StartToward(const ape::Vec3& direction) { startDirection = direction; }
     const char* GetDebugText() override;
     // @func 0x0074964C DefaultCameraMode::GetTarget
     Entity* GetTarget() const override { return target; }
@@ -311,6 +315,7 @@ public:
     // there (0x00105610).
     void FindClearEye(ape::Vec3& eye);
 
+    ape::Vec3 startDirection{};          // PC: see StartToward; zero when not set
     Entity* target = nullptr;            // 0x10 counted
     void* probeBodyA = nullptr;          // 0x14 physics::Body at the target (sphere)
     void* probeBodyB = nullptr;          // 0x18 physics::Body at the camera (capsule toward A)

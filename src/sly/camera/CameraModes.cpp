@@ -1505,7 +1505,9 @@ void DefaultCameraMode::Activate()
 
     // Behind the target's flattened facing (+z when it has none), pitched
     // down by the home angle, at the current distance.
-    const ape::Vec3& facing = target->transform.zAxis;
+    const bool chosen = startDirection.x != 0.0f || startDirection.z != 0.0f;
+    const ape::Vec3 facing = chosen ? startDirection : target->transform.zAxis;
+    startDirection = {};
     float fx = facing.x, fz = facing.z;
     const float flat = fx * fx + fz * fz;
     if (std::fabs(flat) < 1e-05f) {
@@ -2434,6 +2436,13 @@ BinocucomCameraMode::BinocucomCameraMode(GameCamera* owner, Entity* playerEntity
     photoComponent = player->AddComponent(&desc, true);
 }
 
+// Unless the player hangs on a path (attached, state 3; the tip of a spire,
+// 1, leaves him free to turn), he turns to where the binocucom looked.
+static bool BinocucomTurnsPlayer(Entity* player)
+{
+    return entity::EntityGetState(player, 0) != 3 || entity::EntityGetState(player, 1) == 1;
+}
+
 // @func 0x0010C3C8 BinocucomCameraMode::~BinocucomCameraMode
 // @func 0x0010C60C BinocucomCameraMode::~BinocucomCameraMode (deleting)
 BinocucomCameraMode::~BinocucomCameraMode()
@@ -2444,9 +2453,8 @@ BinocucomCameraMode::~BinocucomCameraMode()
     }
     if (ape::ApeGuiObject* photo = ape::FindGuiObject(".InGame.BinocucomPhoto", nullptr))
         photo->SetVisible(false);
-    // Unless the player has already left the binocucom stance, it turns to
-    // face where the binocucom looked, keeping its up axis.
-    if (entity::EntityGetState(player, 0) == 3 && entity::EntityGetState(player, 1) != 1)
+    // The player turns to face where the binocucom looked, keeping its up axis.
+    if (!BinocucomTurnsPlayer(player))
         return;
     ape::Matrix34 m = player->transform;
     const ape::Vec3& up = m.yAxis;
@@ -2557,9 +2565,18 @@ void BinocucomCameraMode::UpdateStage2(float dt, CameraViewState& out)
 }
 
 // @func 0x0010D9A0 BinocucomCameraMode::Deactivate
+// PC: the normal camera, which starts behind the player, keeps the binocucom's
+// direction also where the player does not turn with it (on ropes, poles and
+// rails); the console's swings round behind him there.
 void BinocucomCameraMode::Deactivate()
 {
     camera->fov = savedFov;
+    if (BinocucomTurnsPlayer(player))
+        return;
+    for (int i = 0; i < camera->modeCount; ++i) {
+        if (camera->modes[i]->GetType() == kCamMode_Default)
+            static_cast<DefaultCameraMode*>(camera->modes[i])->StartToward(view.zAxis);
+    }
 }
 
 // @func 0x0010C680 BinocucomCameraMode::FindTargetInView
