@@ -757,7 +757,7 @@ entity::Entity* PlayableCharacter(int slot);
 // Default spawn transform of character slot `slot` (0x00486460).
 void DefaultSpawnTransform(int slot, ape::Matrix34* out);
 // World transform of a placed point instance; false if there is none.
-bool PointInstanceWorldTransform(uint32_t name, ape::Matrix34* out);
+bool PointInstanceTransform(uint32_t name, ape::Matrix34* out);
 // A one-shot respawn point set by scripts (game world +0x128160); taking it
 // clears it. False if none is set or the point is missing.
 bool TakeRespawnOverride(ape::Matrix34* out, bool* wasSet);

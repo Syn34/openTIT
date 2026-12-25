@@ -9,6 +9,7 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
 
 namespace sly {
@@ -101,9 +102,9 @@ void BuoyancyComponent::OnOwnerSpawned(entity::Entity* newOwner)
         // NOTE: the console also reads the body's construction info into a
         // local and does not use it.
         if (ape::world::ApeObj* object = newOwner->object) {
-            const ape::Matrix34& world = object->GetWorld();
-            restPosition = {world.translation.x, world.translation.y, world.translation.z, 0.0f};
-            ape::QuatFromMatrix34(restRotation, world);
+            const ape::Matrix34& local = object->GetLocal();   // without the object's scale
+            restPosition = {local.translation.x, local.translation.y, local.translation.z, 0.0f};
+            ape::QuatFromMatrix34(restRotation, local);
         }
         // Random phases for the three motion periods.
         if (periodA != 0.0f)
@@ -123,7 +124,8 @@ void BuoyancyComponent::OnOwnerSpawned(entity::Entity* newOwner)
         object->UpdateWorld(false, false);
         if (object->GetRenderNode()) {
             restPoseFromNode = true;
-            const ape::Matrix34& world = object->GetWorld();
+            ape::Matrix34 world = object->GetWorld();
+            ape::Matrix34NormalizeAxes(world);
             restPosition = {world.translation.x, world.translation.y, world.translation.z, 0.0f};
             ape::QuatFromMatrix34(restRotation, world);
             RenderNodeBoundsSetFlag20(object);

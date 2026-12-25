@@ -75,12 +75,12 @@ ape::Matrix34& PlayerSpawnTransform()
 }
 entity::Entity* PlayableCharacter(int slot) { return g_game ? g_game->pausedEntities[slot] : nullptr; }
 void DefaultSpawnTransform(int slot, ape::Matrix34* out) { sly::DefaultSpawnTransform(slot, out); }
-bool PointInstanceWorldTransform(uint32_t name, ape::Matrix34* out)
+bool PointInstanceTransform(uint32_t name, ape::Matrix34* out)
 {
     const ape::world::ApeObj* point = ape::world::FindObject(name, ape::world::kObjType_PointInstance);
     if (!point)
         return false;
-    *out = point->GetWorld();
+    *out = point->GetLocal();   // without the point's scale
     return true;
 }
 bool TakeRespawnOverride(ape::Matrix34* out, bool* wasSet)
@@ -90,7 +90,7 @@ bool TakeRespawnOverride(ape::Matrix34* out, bool* wasSet)
     if (point == 0)
         return false;
     g_game->field_128160 = 0;
-    return PointInstanceWorldTransform(point, out);
+    return PointInstanceTransform(point, out);
 }
 void CharacterSnapToGround(entity::Entity* character)
 {
@@ -673,7 +673,7 @@ constexpr uint32_t kManager_Bit28 = 1u << 28;
 void CheckpointTransform(Goal* goal, int index, ape::Matrix34* out)
 {
     const uint32_t point = goal->Field8F4(index);
-    if (!point || !PointInstanceWorldTransform(point, out))
+    if (!point || !PointInstanceTransform(point, out))
         DefaultSpawnTransform(index, out);
 }
 
@@ -1268,7 +1268,7 @@ void JobManager::RespawnForGoal(Goal* goal, int player)
         return;
     const uint32_t point = goal->Field8F4(index);
     ape::Matrix34 transform{};
-    if (!point || !PointInstanceWorldTransform(point, &transform))
+    if (!point || !PointInstanceTransform(point, &transform))
         return;
     GameWorldRespawnPlayer(transform);
     if (attachToPath.data && (attachToPath.data[index >> 3] & bit))
