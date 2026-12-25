@@ -1054,7 +1054,7 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
                 if (AnimSet* set = FindKey(config.animSets, event.animSet))
                     ++set->useCount;
             }
-            child->GetInt(0xB4A2D71Cu, &event.field_0C, event.field_0C);
+            child->GetInt(0xB4A2D71Cu, &event.skippedBySet, event.skippedBySet);
             if (ReadQteEventData(child, event, offset))
                 config.events.PushBack(event);
             break;

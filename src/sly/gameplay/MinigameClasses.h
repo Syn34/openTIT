@@ -752,8 +752,9 @@ public:
     // 0x003D6C18: event `index` comes up: a button event opens (or counts
     // as hit when its time has passed), a shake starts the shake prompt, a
     // sequence queues its cutscene (picked by the controllable's health),
-    // scripts, state changes and input switches run at once. An event of
-    // a set that has not failed is counted as hit straight away.
+    // scripts, state changes and input switches run at once. The
+    // presses that fall into the reward of a set (its coins and dance) are
+    // left out, unless the player failed the set.
     void StartEvent(uint32_t index);
     // 0x003D5EE8: per-frame update of event `index`: the press window of a
     // button event (hit, wrong button, too late) and the growing prompt, the

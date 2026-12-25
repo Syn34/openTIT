@@ -358,7 +358,8 @@ public:
         int32_t type = kEvent_Button;   // +0x00 EventType
         float startTime = 0.0f;         // +0x04 "StartTime"
         int32_t animSet = -1;           // +0x08 attribute 0xB6F597CB: AnimSet key
-        int32_t field_0C = -1;          // +0x0C attribute 0xB4A2D71C
+        int32_t skippedBySet = -1;      // +0x0C attribute 0xB4A2D71C: left out while the reward of this
+                                        // AnimSet plays (that is, unless the player failed the set)
         // +0x10..+0x48: per type. BUTTON: button, SuccessAnim, FailAnim and
         // the press window (opens, early tolerance, late tolerance).
         // SHAKE: ShakeAnim, 0xA3DA62B5, 0x97A319B0, ShakeCameraAnim,

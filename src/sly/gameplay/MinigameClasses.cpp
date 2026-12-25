@@ -1684,11 +1684,11 @@ void QteMinigame::StartEvent(uint32_t index)
     const Event& event = config->events[index];
     EventState& state = eventStates[index];
 
-    // NOTE: as on the console, an event of a set whose progress is not
-    // kSet_Failed counts as hit at once; only the others run by type.
+    // The presses under the reward of a set (the coins and the dance that
+    // goes with them) are left out; they only come after a failed set.
     bool runByType = true;
-    if (event.animSet >= 0) {
-        auto it = setProgress.find(event.animSet);
+    if (event.skippedBySet >= 0) {
+        auto it = setProgress.find(event.skippedBySet);
         if (it != setProgress.end() && it->second.status != kSet_Failed) {
             state.status = kStatus_Succeeded;
             runByType = false;
@@ -2151,9 +2151,9 @@ void QteMinigame::PlaceButtonObjects()
         EventState& state = eventStates[i];
         const float pressTime = EventFloat(event, 4);
         bool show = pressTime >= windowStart && pressTime <= windowEnd && !cutsceneQueued;
-        if (show && event.animSet >= 0) {
-            // Events of a running set are counted for the player: hidden.
-            auto it = setProgress.find(event.animSet);
+        if (show && event.skippedBySet >= 0) {
+            // Left out while the set has not been failed: hidden.
+            auto it = setProgress.find(event.skippedBySet);
             show = it == setProgress.end() || it->second.status == kSet_Failed;
         }
         if (!state.buttonObject)
