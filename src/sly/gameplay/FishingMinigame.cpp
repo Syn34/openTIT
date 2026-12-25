@@ -170,9 +170,14 @@ void FishingMinigame::Reset()
         info.motionType = physics::MotionType::Dynamic;
         info.mass = kFishBodyMass;
         info.friction = kFishBodyFriction;
+        info.restitution = 0.0f;
+        // As the console's character bodies: no gravity, no turning.
+        info.gravityFactor = 0.0f;
+        info.maxAngularVelocity = 0.0f;
         info.filterInfo = physics::MakeFilterInfo(kFishBodyLayer, 0);
         fishBody = new physics::Body(info);
         fishBody->SetMaxLinearVelocity(3.4028235e38f);
+        fishBody->SetInertiaInvLocal(ape::Matrix34{});
         world->Add(fishBody);
         fishBody->RemoveReference();   // the world holds the body; CleanUp removes it
     }
@@ -703,7 +708,14 @@ void FishingMinigame::UpdateCatching(float dt)
             // The landed catch is done: let it go and drop its record.
             target->Release(false);
             UnregisterListener(target, true);
+            // PC: the last record takes the freed place. If it is the hooked one, `hooked` goes with it (the
+            // console leaves it on the old place, where the next fish to spawn then counts as hooked while the
+            // tracked one stays red).
+            const Catch* const last = &catchList[catchList.Count() - 1];
+            const bool moveHooked = hooked == last && hooked != &record;
             catchList.RemoveAtSwap(i);
+            if (moveHooked)
+                hooked = &catchList[i];
             --i;
             if (catches >= uint32_t(config->general_E2AB5482)) {
                 GameEvent event;
