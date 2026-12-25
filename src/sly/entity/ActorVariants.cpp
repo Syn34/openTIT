@@ -714,7 +714,7 @@ bool RollerActor::PostUpdate(float dt)
             if (ape::world::ApeObj* parent = locator->GetParent()) {
                 ape::Matrix34 parentInverse;
                 ape::Matrix34InverseRigid(parentInverse, parent->GetWorld());
-                ape::Matrix34PreMultiply(local, parentInverse);
+                ape::Matrix34PostMultiply(local, parentInverse);
                 // NOTE: the console also stores `posed` as the locator's world
                 // matrix and clears its world-valid flag here.
             }
