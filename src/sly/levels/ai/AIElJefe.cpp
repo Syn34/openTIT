@@ -564,9 +564,10 @@ void ElJefeAI::UpdateState(float dt)
 {
     stateTime += dt;
     switch (state) {
-    case 0:
-    case 1:
-    case 2: {
+    case 0:   // standing or throwing on his point: the player reaching the next trigger drives him on
+    case 3:
+    case 4:
+    case 5: {
         transform.translation = InstancePosition(proxyPoint->object);
         if (IsTowerName(towerName) || field_6DC == 1)
             return;
