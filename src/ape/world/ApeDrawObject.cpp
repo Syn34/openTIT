@@ -409,23 +409,39 @@ agl::AglRenderCallbackList& WorldDebugRenderCallbacks()
     return g_worldDebugCallbacks;
 }
 
+namespace {
+
+// Whether the view is one the projectors and the light volumes are drawn in.
+bool ViewShowsProjectors()
+{
+    if (!WorldDebugDrawReady())
+        return false;
+    const agl::AglRenderTarget* view = agl::GetRenderingView();
+    return view && (view->field_100 & 2) && view->mainView;
+}
+
+} // namespace
+
+void DrawWorldDecals()
+{
+    if (ViewShowsProjectors() && g_engineConfig.projectorsEnabled && DecalProjectorCount() > 0)
+        DrawProjectedDecals();
+}
+
 // @func 0x00575C34 DrawWorldAfterInstances
 // The light volume list (0x0119582C) and the projectors are only drawn with
 // the engine configuration's projector switch (+0x052, set by AglInit).
+// NOTE: the console draws the decals here too, between the light textures and
+// the light volumes; see DrawWorldDecals.
 void DrawWorldAfterInstances()
 {
-    if (!WorldDebugDrawReady())
-        return;
-    const agl::AglRenderTarget* view = agl::GetRenderingView();
-    if (!view || !(view->field_100 & 2) || !view->mainView)
+    if (!ViewShowsProjectors())
         return;
     g_worldDebugCallbacks.Run();
     if (!g_engineConfig.projectorsEnabled)
         return;
     if (LightProjectorCount() > 0)
         DrawProjectedLightTextures();
-    if (DecalProjectorCount() > 0)
-        DrawProjectedDecals();
     sly::components::LightVolumeRenderCallbacks().Run();
 }
 

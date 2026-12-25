@@ -149,6 +149,8 @@ void DrawScene()
     if (switches.renderHookEarly)
         CallRenderHook();
 
+    ape::world::DrawWorldDecals();
+
     if (switches.outlinesLate) {
         ClearDepthBias();
         DrawSceneBucket(kBucket_Translucent0);
