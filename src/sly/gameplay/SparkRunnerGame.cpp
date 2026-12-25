@@ -81,6 +81,7 @@ constexpr uint32_t kHud_Score = ape::NameHash("PointCounter");
 constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
 constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 constexpr uint32_t kHud_C0E4A7C9 = ape::NameHash("AlterEgo_BentleyPOW");
+constexpr float kTrailPointTime = 0.99f / 60.0f;   // just under a frame, so that 60 fps adds one each frame
 constexpr uint32_t kTexture_Trail = ape::NameHash("TrailA_C.tga");
 constexpr uint32_t kSpawnGroup_Bonus = ape::NameHash("SSpawnerGroup_Mask");  // NOTE: names from use
 constexpr uint32_t kSpawnPoint_Bonus = ape::NameHash("SentitySpawner_Mask_HID_3");
@@ -186,9 +187,9 @@ void SetBoardGravity(void* body, const ape::Vec3& gravity) { entity::RigidBodySe
 } // namespace
 
 // @func 0x003E43B0 SparkRunnerGame::PrepareRender
-// The trail ribbon: from the newest point back, each pair of consecutive
-// live points makes a quad half the ball's bounding radius wide on either
-// side, across the trail in the ground plane. Alpha follows each point's
+// The trail ribbon: one strip from the newest point back, half the ball's
+// bounding radius wide on either side, across the trail in the ground plane,
+// added to the picture behind it. Alpha follows each point's
 // strength (x256, clamped to 0..255); texture v runs 0 at the newer point to
 // 1 at the older one.
 void SparkRunnerGame::PrepareRender()
@@ -198,11 +199,12 @@ void SparkRunnerGame::PrepareRender()
         return;
     if (!trailMaterial) {
         if (agl::AglTexture* texture = agl::FindTexture(kTexture_Trail)) {
-            // Alpha blended, drawn on both sides, depth tested.
+            // Added to the picture, drawn on both sides, depth tested.
             trailMaterial = agl::CreateSpriteMaterial(texture);
             trailMaterial->blendEnable = true;
             trailMaterial->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
             trailMaterial->blendEquation = agl::gpu::BlendEquation::Add;
+            trailMaterial->blendDst = agl::gpu::BlendFactor::One;
             trailMaterial->depthTest = true;
             trailMaterial->depthFunc = agl::gpu::CompareFunc::LEqual;
             trailMaterial->cullFrontFace = 0;
@@ -214,10 +216,16 @@ void SparkRunnerGame::PrepareRender()
     const float halfWidth = ball->object->m_worldBounds.w * 0.5f;
     auto previous = [](uint32_t index) { return index == 0 ? uint32_t(kTrailPoints - 1) : index - 1; };
 
-    // The live points from the newest back.
+    // The pieces to draw, from the newest point back: a piece begins at a
+    // point that is still visible. The ball standing still leaves points on
+    // top of each other, which make no piece.
+    uint32_t pieces[kTrailPoints];
     uint32_t live = 0;
-    for (uint32_t i = trailHead; live < uint32_t(kTrailPoints) && trail[i].strength > 0.0f; i = previous(i))
-        ++live;
+    uint32_t point = trailHead;
+    for (int n = 0; n < kTrailPoints - 1 && trail[point].strength > 0.0f; ++n, point = previous(point)) {
+        if (Length(Difference(trail[previous(point)].position, trail[point].position)) > 0.0f)
+            pieces[live++] = point;
+    }
     if (live == 0)
         return;
 
@@ -225,7 +233,7 @@ void SparkRunnerGame::PrepareRender()
     list->SetWorldMatrix(ape::world::kWorldIdentity, 0);
     list->SetMaterial(trailMaterial, 0);
     agl::AglDrawPrimitive prim;
-    list->AllocPrimitive(&prim, 6, live * 4, 0);   // NOTE: type 6 read as a quad list
+    list->AllocPrimitive(&prim, uint8_t(agl::gpu::PrimitiveType::TriangleStrip), live * 4, 0);
 
     auto alphaOf = [](float strength) {
         const float a = std::fmax(0.0f, std::fmin(strength * 256.0f, 255.0f));
@@ -244,10 +252,9 @@ void SparkRunnerGame::PrepareRender()
     };
 
     agl::AglDrawVertex* out = prim.vertices;
-    uint32_t i = trailHead;
-    for (int n = 0; n < kTrailPoints && trail[i].strength > 0.0f; ++n) {
-        const TrailPoint& here = trail[i];
-        const TrailPoint& older = trail[previous(i)];
+    for (uint32_t n = 0; n < live; ++n) {
+        const TrailPoint& here = trail[pieces[n]];
+        const TrailPoint& older = trail[previous(pieces[n])];
         ape::Vec3 along = Difference(older.position, here.position);
         const float length = Length(along);
         along = Scaled(along, 1.0f / length);
@@ -261,7 +268,6 @@ void SparkRunnerGame::PrepareRender()
         put(*out++, Sum(here.position, side), alphaHere, 1.0f, 0.0f);
         put(*out++, Difference(older.position, side), alphaOlder, 0.0f, 1.0f);
         put(*out++, Sum(older.position, side), alphaOlder, 1.0f, 1.0f);
-        i = previous(i);
     }
     list->EndPrimitive();
 }
@@ -468,7 +474,14 @@ void SparkRunnerGame::Update(entity::RigidProp* ball, float dt)
             point.strength -= dt * decay;
     }
     if (GetState(0) != kState_Fallen) {
-        trailHead = (trailHead + 1) % kTrailPoints;
+        // NOTE: PC: at most 60 points a second, so that the trail is as long
+        // at a high frame rate (the console adds one every frame). Between
+        // two points the newest one moves along with the ball.
+        trailPointAge += dt;
+        if (trailPointAge >= kTrailPointTime) {
+            trailPointAge = std::fmod(trailPointAge, kTrailPointTime);
+            trailHead = (trailHead + 1) % kTrailPoints;
+        }
         trail[trailHead].strength = g_mechanicSparkRunnerMaxTrailAlpha.Get();
         trail[trailHead].position = ball->Position();
         ballPosition = ball->Position();
@@ -617,8 +630,10 @@ void SparkRunnerGame::UpdateSetup(entity::RigidProp* ball)
     ball->PlaySound(startSound, kSound_AtEntity, 0, false, false, 0, 0);
     rollVoice = ball->PlaySound(rollSound, kSound_AtEntity, 0, false, false, 0, 0);
     SetState(0, kState_Start);
-    for (TrailPoint& point : trail)
+    for (TrailPoint& point : trail) {
         point.strength = 0.0f;
+        point.position = ball->Position();
+    }
 }
 
 // State 1: the ball's start is remembered; arcade levels (unless the score

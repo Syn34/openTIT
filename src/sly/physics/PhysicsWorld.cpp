@@ -1122,6 +1122,7 @@ void World::EndContact(ContactPair& pair)
     if (!pair.isTouching)
         return;
     pair.isTouching = false;
+    pair.isRefused = false;
     if (!pair.isReported)
         return;
     pair.isReported = false;
@@ -1313,9 +1314,11 @@ bool World::PairAccepts(const WorldObject& a, const WorldObject& b) const
 bool World::ReportContact(ContactPointEvent& event, ContactPair& pair)
 {
     event.firstContact = !pair.isTouching;
+    event.isOffered = event.firstContact || pair.isRefused;
     pair.isTouching = true;
     event.bodies[0]->FireContact(event);
     event.bodies[1]->FireContact(event);
+    pair.isRefused = event.isRefused && event.disabled;
     pair.isAnswered = !event.disabled;
     if (event.disabled)
         return false;
@@ -1341,6 +1344,7 @@ bool World::ReportCharacterContact(Body& character, Body& other, const ape::Vec3
     event.position = position;
     event.separatingVelocity = separatingVelocity;
     event.firstContact = isFirst;
+    event.isOffered = isFirst;
     event.isFromMove = true;
     // The listeners are not to change the world here, as during a step.
     const bool wasStepping = m_stepping;

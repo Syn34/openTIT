@@ -48,8 +48,10 @@ public:
     void ContactPointAdded(physics::ContactPointEvent& event) override
     {
         // A new contact first goes to slot 5 (contactPointAddedCallback).
-        if (event.firstContact)
+        if (event.isOffered) {
             m_target->Interface17CSlot5(&event);
+            event.isRefused = event.isRefused || event.disabled;
+        }
         // Both bodies hear of a contact the other one has switched off already;
         // which of them comes first depends on the order they were made in.
         m_target->OnStep(&event);

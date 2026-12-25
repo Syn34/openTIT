@@ -1236,6 +1236,7 @@ public:
     agl::AglMaterial* trailMaterial = nullptr; // +0x48 sprite material of texture 0x70E5F9DF (made on first draw)
     TrailPoint trail[kTrailPoints];            // +0x50
     uint32_t trailHead = 0;                    // +0x850 the newest point
+    float trailPointAge = 0.0f;                // PC: seconds since the newest point was added
     uint8_t field_854[2] = {1, 1};             // +0x854 NOTE: set again by slot 21, never read here
     // The ball definition's sounds (RigidPropDef field_EC[0], [3], [2], [4]):
     // rolling, riding a rail, jumping, start.

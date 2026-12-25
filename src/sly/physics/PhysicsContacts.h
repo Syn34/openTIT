@@ -123,6 +123,7 @@ public:
 
     // --- kept by the world
     bool isTouching = false;
+    bool isRefused = false;       // a listener did not let the contact come about
     bool isAnswered = true;       // the solver holds the bodies apart (no listener said otherwise)
     bool isReported = false;      // the listeners will hear of the end, too
     ContactPointEvent firstEvent;   // what they heard at the start

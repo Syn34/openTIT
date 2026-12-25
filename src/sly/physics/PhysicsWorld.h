@@ -387,6 +387,12 @@ struct ContactPointEvent {
     // The two bodies were not touching in the previous step
     // (hkpContactPointAddedEvent on the console).
     bool firstContact = false;
+    // The contact is offered to the listeners: it is the first one, or it was
+    // refused before (a refused contact is never kept, so it is offered again
+    // for as long as the bodies meet).
+    bool isOffered = false;
+    // A listener refused the contact when it was offered.
+    bool isRefused = false;
     // A listener disabled the contact: the bodies are not pushed apart.
     bool disabled = false;
     // Per-contact material set by a listener (hkpContactPointEvent's
