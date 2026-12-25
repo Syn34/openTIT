@@ -800,6 +800,7 @@ public:
     void EndDialog(bool toFrontEnd);
     // The screen shows a held picture instead of the running game.
     bool HoldsFrame();
+    bool MovieStateHasData() const;
     // 0x00458D6C: the object behind the held frame (null when none).
     void* HeldFrameObject();
     // Option menu pages: the labels and sliders of a page's "Menu" object

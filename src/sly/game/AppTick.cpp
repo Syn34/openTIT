@@ -207,6 +207,16 @@ GuiPopupState& GetGuiPopup()
     return s_popup;
 }
 
+// GetState(0) is already the requested state while a transition runs, but the data still belongs to the
+// state being left. After a level the movies of the episode's end play without a change of the main
+// state itself: there the end of the transition tells.
+// NOTE: the console does not check; it clears the data where it asks for state 3 (RestartLevelState) and
+// never asks from the front end, whose data starts with a flag that would pass for a pointer.
+bool SlyGame::MovieStateHasData() const
+{
+    return m_states[0] == GetState(0) || !InTransition();
+}
+
 // @func 0x00458D6C SlyGame::HeldFrameObject
 // The object behind a held frame (see HoldsFrame): the pointer at the start
 // of the holding state's data, or the menu backdrop for menu pages
@@ -221,13 +231,8 @@ void* SlyGame::HeldFrameObject()
     };
     if (GetState(1) == 0x0C)
         return firstPointer(1);
-    // GetState(0) is already the requested state while a transition runs, but
-    // the data still belongs to the state being left. NOTE: the console does
-    // not check; it clears the data where it asks for state 3
-    // (RestartLevelState) and never asks from the front end, whose data
-    // starts with a flag that would pass for a pointer.
     if (GetState(0) == 2 || GetState(0) == 3)
-        return m_states[0] == GetState(0) ? firstPointer(0) : nullptr;
+        return MovieStateHasData() ? firstPointer(0) : nullptr;
     if (GetState(0) == 0 && GetState(1) == 6)
         return firstPointer(1);
     if (GetState(0) == 0 && (GetState(1) == 0x19 || GetState(1) == 0x18) && GetState(2) > 0)

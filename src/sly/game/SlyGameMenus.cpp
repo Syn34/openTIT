@@ -729,7 +729,7 @@ bool SlyGame::HoldsFrame()
     if (GetState(1) == 0x0C)
         return firstWord(1) != 0;
     if (GetState(0) == 2 || GetState(0) == 3)
-        return m_states[0] == GetState(0) && firstWord(0) != 0;   // see HeldFrameObject
+        return MovieStateHasData() && firstWord(0) != 0;
     if (GetState(0) == 0 && GetState(1) == 6)
         return firstWord(1) != 0;
     if (GetState(0) == 0 && (GetState(1) == 0x19 || GetState(1) == 0x18) && GetState(2) > 0)
