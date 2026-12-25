@@ -3345,8 +3345,10 @@ void PushBlock::OnStep(const void* event)
     ContactEventDisable(event);
 
     const auto* blockDef = static_cast<const PushBlockDef*>(def);
+    // Barriers made to be broken by a block take this damage type alone.
+    constexpr uint16_t kDamage_PushBlock = 1u << 3;   // place of "PushBlock" in the damage type names
     EntityHitRecord hit;
-    hit.SetImpact(nullptr, 0, 0, true, ContactEventPosition(event), {-normal.x, -normal.y, -normal.z, 0.0f},
+    hit.SetImpact(nullptr, 0, kDamage_PushBlock, true, ContactEventPosition(event), {-normal.x, -normal.y, -normal.z, 0.0f},
                   RigidBodyLinearVelocity(rigidBody), victim->maxHealth, approachSpeed * blockDef->field_EC, true,
                   false, nullptr);
     victim->OnHitCategory1(hit);
