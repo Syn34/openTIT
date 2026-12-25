@@ -38,10 +38,10 @@ constexpr uint32_t kAttrEndIntensity = AnimHash("EndIntensity");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
 constexpr uint32_t kAttrBlur18 = ape::NameHash("BlurDepth");  // NOTE: name unknown (int)
 constexpr uint32_t kAttrBlur1C = 0x26873C74u;        // NOTE: name unknown
-constexpr uint32_t kAttrDof0C = 0x653B2EE9u;         // NOTE: names unknown for the depth-of-field values
-constexpr uint32_t kAttrDof10 = 0x4B39ED22u;
-constexpr uint32_t kAttrDof18 = ape::NameHash("InterpTime");
-constexpr uint32_t kAttrDofAffectAudio = ape::NameHash("AffectAudio");
+constexpr uint32_t kAttrSlowTimeFrom = 0x653B2EE9u;         // NOTE: names unknown: speed before and after
+constexpr uint32_t kAttrSlowTimeTo = 0x4B39ED22u;
+constexpr uint32_t kAttrSlowTimeBlend = ape::NameHash("InterpTime");
+constexpr uint32_t kAttrSlowTimeAffectAudio = ape::NameHash("AffectAudio");
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -486,49 +486,49 @@ void FadeBlurCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 }
 
 // ---------------------------------------------------------------------------
-// Hash 0xDDB84C75 (name unknown): sequence depth-of-field fade.
+// Hash 0xDDB84C75 (name unknown): slow motion during a sequence, the sound with it on request.
 
-class FadeDofCommand : public ApeAnimScriptCommand {
+class SeqSlowTimeCommand : public ApeAnimScriptCommand {
 public:
-    FadeDofCommand();
-    ~FadeDofCommand() override;
+    SeqSlowTimeCommand();
+    ~SeqSlowTimeCommand() override;
     void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    float m_value0C = 1.0f;    // +0x0C attribute 0x653B2EE9
-    float m_value10 = 0.25f;   // +0x10 attribute 0x4B39ED22
+    float m_from = 1.0f;    // +0x0C attribute 0x653B2EE9
+    float m_to = 0.25f;   // +0x10 attribute 0x4B39ED22
     float m_duration = -1.0f;  // +0x14 "duration"
-    float m_value18 = 0.0f;    // +0x18 attribute 0xBE37CBE1
-    bool m_flag1C = false;     // +0x1C attribute "AffectAudio"
+    float m_blendTime = 0.0f;    // +0x18 attribute 0xBE37CBE1
+    bool m_affectAudio = false;     // +0x1C attribute "AffectAudio"
     bool m_wait = true;        // +0x1D attribute 0x8488565B
 };
 
-// @func 0x0009D514 FadeDofCommand::FadeDofCommand
-FadeDofCommand::FadeDofCommand() = default;
+// @func 0x0009D514 SeqSlowTimeCommand::SeqSlowTimeCommand
+SeqSlowTimeCommand::SeqSlowTimeCommand() = default;
 
-// @func 0x00740B5C FadeDofCommand::~FadeDofCommand
-// @func 0x00740B8C FadeDofCommand::~FadeDofCommand (deleting)
-FadeDofCommand::~FadeDofCommand() = default;
+// @func 0x00740B5C SeqSlowTimeCommand::~SeqSlowTimeCommand
+// @func 0x00740B8C SeqSlowTimeCommand::~SeqSlowTimeCommand (deleting)
+SeqSlowTimeCommand::~SeqSlowTimeCommand() = default;
 
-// @func 0x0009D580 FadeDofCommand::Create
-ApeAnimScriptCommand* FadeDofCommand::Create(XmlElement* element) const
+// @func 0x0009D580 SeqSlowTimeCommand::Create
+ApeAnimScriptCommand* SeqSlowTimeCommand::Create(XmlElement* element) const
 {
-    auto* command = new FadeDofCommand();
-    element->GetFloat(kAttrDof0C, &command->m_value0C, 1.0f);
-    element->GetFloat(kAttrDof10, &command->m_value10, command->m_value10);
+    auto* command = new SeqSlowTimeCommand();
+    element->GetFloat(kAttrSlowTimeFrom, &command->m_from, 1.0f);
+    element->GetFloat(kAttrSlowTimeTo, &command->m_to, command->m_to);
     element->GetFloat(kAttrDuration, &command->m_duration, command->m_duration);
-    element->GetFloat(kAttrDof18, &command->m_value18, command->m_value18);
+    element->GetFloat(kAttrSlowTimeBlend, &command->m_blendTime, command->m_blendTime);
     element->GetBool(kAttrSeqWait, &command->m_wait, command->m_wait);
-    element->GetBool(kAttrDofAffectAudio, &command->m_flag1C, command->m_flag1C);
+    element->GetBool(kAttrSlowTimeAffectAudio, &command->m_affectAudio, command->m_affectAudio);
     return command;
 }
 
-// @func 0x0009D708 FadeDofCommand::Execute
-void FadeDofCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
+// @func 0x0009D708 SeqSlowTimeCommand::Execute
+void SeqSlowTimeCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    if (m_value0C >= 0.0f && m_value10 >= 0.0f)
-        SequenceAddDepthOfField(m_value0C, m_value10, m_duration, m_value18, m_flag1C, m_wait);
+    if (m_from >= 0.0f && m_to >= 0.0f)
+        SequenceAddSlowTime(m_from, m_to, m_duration, m_blendTime, m_affectAudio, m_wait);
 }
 
 // ---------------------------------------------------------------------------
@@ -546,7 +546,7 @@ void RegisterScriptCommandsY()
     prototypes.Add(0x631AC87Fu, new SeqSuppressAudioCommand());
     prototypes.Add(AnimHash("SeqEnqueueSound"), new SeqEnqueueSoundCommand());
     prototypes.Add(AnimHash("FadeBlur"), new FadeBlurCommand());
-    prototypes.Add(0xDDB84C75u, new FadeDofCommand());
+    prototypes.Add(0xDDB84C75u, new SeqSlowTimeCommand());
 }
 
 } // namespace levels

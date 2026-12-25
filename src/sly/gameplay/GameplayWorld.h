@@ -169,8 +169,8 @@ void StartColorFilter(float r, float g, float b, uint32_t mode, bool hold);
 bool ColorFilterBusy();
 // Depth-of-field blends (0x0048EF50 on +0x1282A4 / +0x1282C0, busy flag
 // +0x1282BC bit 31).
-void StartDepthOfField(float nearStart, float nearEnd, float farStart, float farEnd, bool both);
-bool DepthOfFieldBusy();
+void StartSlowTime(float from, float to, float duration, float blendTime, bool affectAudio);
+bool SlowTimeBusy();
 // Focus-pull (0x0048EF9C on +0x1282DC, busy flag +0x128304 bit 29).
 void StartFocusPull(const float params[7], WorldObject* target, uint32_t mode, bool flag30,
                     bool flag31);

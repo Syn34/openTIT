@@ -227,7 +227,7 @@ Entries below are in the order they were written; "TODO", "stub" and "not ported
   animation +0x1282DC, bloom noise pulse +0x128308, desaturation queue +0x128334, blur
   animation +0x1283A8, dialog block +0x1283C0, return-treasure microgame +0x12847C, callback
   lists +0x128480, time scales +0x128588/+0x128594.
-* The gameplay hooks StartColorFilter/StartDepthOfField/StartFocusPull/StartExposureRamp were
+* The gameplay hooks StartColorFilter/StartSlowTime/StartFocusPull/StartExposureRamp were
   really the blur animation, the slow-motion (+audio) ramps, the DoF animation and the screen
   fade; they now forward to them (GameplayWorld.cpp). SetLetterbox, PadAxis,
   GameWorldPostEvent (= `SlyGame::RecordEvent` 0x00482D14) and GameWorldRestartState

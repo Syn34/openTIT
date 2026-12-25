@@ -196,18 +196,20 @@ private:
     bool m_hold = false;     // +0x1C
 };
 
-// Blends the depth of field (0x00B20EC0).
-class SeqDepthOfFieldCommand : public SequenceCommand {
+// Slow motion (0x00B20EC0): the speed of the game goes from one share to another, the sound with it on request.
+class SeqSlowTimeSequenceCommand : public SequenceCommand {
 public:
-    SeqDepthOfFieldCommand(float nearStart, float nearEnd, float farStart, float farEnd,
-                           bool both, bool blocking);
-    ~SeqDepthOfFieldCommand() override;
+    SeqSlowTimeSequenceCommand(float from, float to, float duration, float blendTime, bool affectAudio, bool blocking);
+    ~SeqSlowTimeSequenceCommand() override;
     void Execute() override;
     bool Update(float dt) override;
 
 private:
-    float m_values[4] = {};   // +0x0C
-    bool m_both = false;      // +0x1C
+    float m_from = 1.0f;          // +0x0C
+    float m_to = 1.0f;            // +0x10
+    float m_duration = 0.0f;      // +0x14, negative: until the next one
+    float m_blendTime = 0.0f;     // +0x18
+    bool m_affectAudio = false;   // +0x1C
 };
 
 // Pulls the focus to a sequence entity (0x00B20ED8).

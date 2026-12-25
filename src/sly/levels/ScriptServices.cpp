@@ -704,9 +704,9 @@ void SequenceAddColorFilter(float start, float end, float duration, int32_t valu
 {
     gameplay::AddSequenceCommand(new gameplay::SeqColorFilterCommand(start, end, duration, uint32_t(value), flag, wait));
 }
-void SequenceAddDepthOfField(float value0, float value1, float duration, float value3, bool flag, bool wait)
+void SequenceAddSlowTime(float from, float to, float duration, float blendTime, bool affectAudio, bool wait)
 {
-    gameplay::AddSequenceCommand(new gameplay::SeqDepthOfFieldCommand(value0, value1, duration, value3, flag, wait));
+    gameplay::AddSequenceCommand(new gameplay::SeqSlowTimeSequenceCommand(from, to, duration, blendTime, affectAudio, wait));
 }
 
 void SequenceAddEnableSpawner(uint32_t spawner, bool enable, bool disable, bool flag12, bool flag13,

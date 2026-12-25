@@ -410,16 +410,16 @@ void StartColorFilter(float r, float g, float b, uint32_t mode, bool hold)
         g_game->blur.Start(r, g, b, mode, hold);
 }
 bool ColorFilterBusy() { return g_game && g_game->blur.active; }
-// The slow-motion ramp (+0x1282A4), with `both` also the audio rate ramp.
-void StartDepthOfField(float nearStart, float nearEnd, float farStart, float farEnd, bool both)
+// The slow-motion ramp (+0x1282A4), with `affectAudio` also the audio rate ramp.
+void StartSlowTime(float from, float to, float duration, float blendTime, bool affectAudio)
 {
     if (!g_game)
         return;
-    g_game->timeRamp.Start(nearStart, nearEnd, farStart, farEnd);
-    if (both)
-        g_game->audioRamp.Start(nearStart, nearEnd, farStart, farEnd);
+    g_game->timeRamp.Start(from, to, duration, blendTime);
+    if (affectAudio)
+        g_game->audioRamp.Start(from, to, duration, blendTime);
 }
-bool DepthOfFieldBusy() { return g_game && g_game->timeRamp.active; }
+bool SlowTimeBusy() { return g_game && g_game->timeRamp.active; }
 // The depth of field animation (+0x1282DC): the command's first flag
 // disables the effect at the end, the second switches the near blur on.
 void StartFocusPull(const float* p, WorldObject* target, uint32_t mode, bool flag30, bool flag31)

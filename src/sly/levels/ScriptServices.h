@@ -354,8 +354,8 @@ void SequenceAddEnqueueStream(audio::SoundName* sound, uint32_t exclusivityGroup
                               bool flag20, bool wait, bool flag22);
 // SeqColorFilterCommand (0x0042F144).
 void SequenceAddColorFilter(float start, float end, float duration, int32_t value, bool flag, bool wait);
-// SeqDepthOfFieldCommand (0x0042F264).
-void SequenceAddDepthOfField(float value0, float value1, float duration, float value3, bool flag, bool wait);
+// SeqSlowTimeSequenceCommand (0x0042F264).
+void SequenceAddSlowTime(float from, float to, float duration, float blendTime, bool affectAudio, bool wait);
 
 // SeqFocusPullCommand (0x0042F3BC): seven focus values (the last is the duration).
 void SequenceAddFocusPull(uint32_t target, const float values[7], int32_t iterations, bool flag30, bool wait, bool flag32);

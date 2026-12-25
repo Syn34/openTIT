@@ -161,28 +161,43 @@ public:
         m_b0 = b0 * inverse; m_b1 = b1 * inverse; m_b2 = b2 * inverse;
         m_a1 = a1 * inverse; m_a2 = a2 * inverse;
     }
-    void Clear() { m_z = {}; }
+    void Clear() { m_last = {}; }
     void Process(float* samples, uint32_t frames, uint32_t channels) {
-        if (!m_active) return;
+        if (frames == 0) return;
         for (uint32_t c = 0; c < channels; ++c) {
-            float z1 = m_z[c][0], z2 = m_z[c][1];
+            History h = m_last[c];
+            if (!m_active) {
+                // Open: the sound passes, but the filter remembers it for the moment it closes.
+                h = {samples[(frames - 1) * channels + c], frames > 1 ? samples[(frames - 2) * channels + c] : h.in1};
+                h.out1 = h.in1;
+                h.out2 = h.in2;
+                m_last[c] = h;
+                continue;
+            }
             for (uint32_t i = 0; i < frames; ++i) {
                 float& sample = samples[i * channels + c];
                 const float in = sample;
-                const float out = m_b0 * in + z1;
-                z1 = m_b1 * in - m_a1 * out + z2;
-                z2 = m_b2 * in - m_a2 * out;
+                const float out = m_b0 * in + m_b1 * h.in1 + m_b2 * h.in2 - m_a1 * h.out1 - m_a2 * h.out2;
+                h = {in, h.in1, out, h.out1};
                 sample = out;
             }
             // Decayed tails are cut before they turn into denormals.
-            m_z[c] = {std::fabs(z1) < 1.0e-15f ? 0.0f : z1, std::fabs(z2) < 1.0e-15f ? 0.0f : z2};
+            if (std::fabs(h.out1) < 1.0e-15f) h.out1 = 0.0f;
+            if (std::fabs(h.out2) < 1.0e-15f) h.out2 = 0.0f;
+            m_last[c] = h;
         }
     }
 
 private:
     bool m_active = false;
     float m_b0 = 1.0f, m_b1 = 0.0f, m_b2 = 0.0f, m_a1 = 0.0f, m_a2 = 0.0f;
-    std::array<std::array<float, 2>, kSlots> m_z{};
+    // The last two samples in and out. They stay true when the settings change from one block to the
+    // next (sounds are muffled bit by bit), which the sums of the shorter filter forms do not: those
+    // ring for a moment at every change.
+    struct History {
+        float in1 = 0.0f, in2 = 0.0f, out1 = 0.0f, out2 = 0.0f;
+    };
+    std::array<History, kSlots> m_last{};
 };
 
 // Plays an envelope: segments ramp from the level reached so far to their target; each one

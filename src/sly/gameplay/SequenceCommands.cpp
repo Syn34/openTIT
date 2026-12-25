@@ -405,31 +405,32 @@ bool SeqColorFilterCommand::Update(float /*dt*/)
 }
 
 // ---------------------------------------------------------------------------
-// SeqDepthOfFieldCommand
+// SeqSlowTimeSequenceCommand
 // ---------------------------------------------------------------------------
 
-// @func 0x0042F264 SeqDepthOfFieldCommand::SeqDepthOfFieldCommand
-SeqDepthOfFieldCommand::SeqDepthOfFieldCommand(float nearStart, float nearEnd, float farStart,
-                                               float farEnd, bool both, bool blocking)
-    : SequenceCommand(blocking), m_values{nearStart, nearEnd, farStart, farEnd}, m_both(both)
+// @func 0x0042F264 SeqSlowTimeSequenceCommand::SeqSlowTimeSequenceCommand
+SeqSlowTimeSequenceCommand::SeqSlowTimeSequenceCommand(float from, float to, float duration,
+                                                       float blendTime, bool affectAudio, bool blocking)
+    : SequenceCommand(blocking), m_from(from), m_to(to), m_duration(duration), m_blendTime(blendTime)
+    , m_affectAudio(affectAudio)
 {
 }
 
-// @func 0x007800F0 SeqDepthOfFieldCommand::~SeqDepthOfFieldCommand
-// @func 0x00780120 SeqDepthOfFieldCommand::~SeqDepthOfFieldCommand (deleting)
-SeqDepthOfFieldCommand::~SeqDepthOfFieldCommand() = default;
+// @func 0x007800F0 SeqSlowTimeSequenceCommand::~SeqSlowTimeSequenceCommand
+// @func 0x00780120 SeqSlowTimeSequenceCommand::~SeqSlowTimeSequenceCommand (deleting)
+SeqSlowTimeSequenceCommand::~SeqSlowTimeSequenceCommand() = default;
 
-// @func 0x0042F2F4 SeqDepthOfFieldCommand::Execute
-void SeqDepthOfFieldCommand::Execute()
+// @func 0x0042F2F4 SeqSlowTimeSequenceCommand::Execute
+void SeqSlowTimeSequenceCommand::Execute()
 {
-    StartDepthOfField(m_values[0], m_values[1], m_values[2], m_values[3], m_both);
+    StartSlowTime(m_from, m_to, m_duration, m_blendTime, m_affectAudio);
     MarkStarted();
 }
 
-// @func 0x0042F398 SeqDepthOfFieldCommand::Update
-bool SeqDepthOfFieldCommand::Update(float /*dt*/)
+// @func 0x0042F398 SeqSlowTimeSequenceCommand::Update
+bool SeqSlowTimeSequenceCommand::Update(float /*dt*/)
 {
-    return !DepthOfFieldBusy();
+    return !SlowTimeBusy();
 }
 
 // ---------------------------------------------------------------------------
