@@ -124,7 +124,10 @@ void* CharacterSupportBody(Entity* character)
     if (!character)
         return nullptr;
     auto* physics = static_cast<components::PhysicsComponent*>(character->GetComponent00());
-    if (!physics || !physics->hasGround)
+    // The ground is also looked for below a character in the air (hasGround alone): standing takes a contact, and
+    // the ground's way of moving.
+    if (!physics || physics->MovementMode() != components::kPhysMode_Ground || !physics->hasGround ||
+        !physics->supportContact)
         return nullptr;
     return physics->groundBody;
 }
