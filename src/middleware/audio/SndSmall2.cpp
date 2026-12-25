@@ -584,7 +584,25 @@ int32_t FixedCos(int32_t /*unused*/, int32_t angle) {
 }
 
 // Additive lagged generator over 250 16-bit words (taps 250/103, R250 style).
-static uint16_t g_r250[250];
+// The console's program holds the 250 start values as data; any well mixed
+// ones do. They must not be zero: the generator would only return zeros then
+// and every random choice in a sound would always come out the same.
+struct R250Table {
+    uint16_t values[250];
+    R250Table() {
+        uint32_t state = 0x2545F491u;
+        for (uint16_t& value : values) {
+            // One step of splitmix32 (public domain).
+            state += 0x9E3779B9u;
+            uint32_t z = state;
+            z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+            z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+            value = static_cast<uint16_t>((z ^ (z >> 16)) >> 8);
+        }
+    }
+};
+static R250Table g_r250Table;
+static uint16_t (&g_r250)[250] = g_r250Table.values;
 static int16_t g_r250Index = 0;
 uint16_t* R250State() { return g_r250; }
 // @func 0x006E4574 R250Next
