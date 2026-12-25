@@ -577,10 +577,9 @@ void AglRenderTarget::UpdateMatrices(bool force)
         break;
     case kAglProjection_Oblique: {
         ape::MatrixPerspectiveFov(fov, aspect, zNear, zFar, projection);
-        // NOTE: the clip plane comes from an engine helper outside Agl
-        // (0x0055E940) applied to the view matrix; the plane stored in the
-        // view's translation row is what reflections pass in.
-        const ape::Vec4 plane = { view.translation.x, view.translation.y, view.translation.z, 0.0f };
+        // Nothing behind the mirror's plane is drawn.
+        ape::Vec4 plane = clipPlane;
+        ape::PlaneTransformRigid(plane, view);
         ape::MatrixSetObliqueNearPlane(projection, plane);
         break;
     }
@@ -835,6 +834,7 @@ void AglRenderTarget::CopyToRenderCopy()
     copy->fog[1] = fog[1];
     copy->field_100 = field_100;
     copy->frustum = frustum;
+    copy->clipPlane = clipPlane;
     copy->surface = surface;
     copy->texture = texture;
     copy->callbacks[0] = callbacks[0];
