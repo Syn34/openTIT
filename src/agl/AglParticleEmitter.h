@@ -24,6 +24,7 @@
 #include "ape/math/ApeMatrixOps.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace agl {
 
@@ -345,11 +346,10 @@ private:
     void DrawMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj);
     // Binds the vertex arrays of particle mesh 'slot' (none past the last).
     void BindParticleMesh(uint32_t slot) const;
-    // Draws particle 'index' with mesh 'slot'.
-    void DrawParticleMesh(uint32_t slot, uint32_t index, const ape::Matrix44& viewProj) const;
-    // The same for any world matrix and colour.
-    void DrawPlacedMesh(uint32_t slot, const ape::Matrix34& world, const float color[4],
-                        const ape::Matrix44& viewProj) const;
+    // Adds a particle (matrix and colour) to those one mesh is drawn for, and draws them all.
+    static void AddPlacedMesh(std::vector<float>& instances, const ape::Matrix34& world, const float color[4],
+                              const ape::Matrix44& viewProj);
+    void DrawPlacedMeshes(uint32_t slot, std::vector<float>& instances) const;
 };
 
 // Per-particle values written by EvaluateParticles and read by the
@@ -361,8 +361,6 @@ struct AglParticleDrawScratch {
     ape::Vec4 world[kMaxParticles];             // 0x010CCD30 position (particle space)
     ape::Vec4 velocity[kMaxParticles];          // 0x010CED30
     ape::Vec4 view[kMaxParticles];              // 0x010D0D30 position in camera space
-    uint32_t meshLists[4][kMaxParticles];       // 0x010D1D30 particles per extra mesh
-    uint32_t meshListCount[4];                  // 0x010D3D30
     uint8_t meshPick[kMaxParticles];            // 0x010D3D40 low byte of the particle seed
     uint8_t color[kMaxParticles][4];            // 0x010D3F40 RGBA
     ape::Matrix34 rotation[kMaxParticles];      // 0x010D4740

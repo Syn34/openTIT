@@ -47,7 +47,9 @@ namespace agl::gpu::gl {
     X(DeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC)                  \
     X(DisableVertexAttribArray, PFNGLDISABLEVERTEXATTRIBARRAYPROC)      \
     X(DrawBuffers, PFNGLDRAWBUFFERSPROC)                                \
+    X(DrawArraysInstanced, PFNGLDRAWARRAYSINSTANCEDPROC)                \
     X(DrawElementsBaseVertex, PFNGLDRAWELEMENTSBASEVERTEXPROC)          \
+    X(DrawElementsInstancedBaseVertex, PFNGLDRAWELEMENTSINSTANCEDBASEVERTEXPROC) \
     X(EnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)        \
     X(EndQuery, PFNGLENDQUERYPROC)                                      \
     X(FenceSync, PFNGLFENCESYNCPROC)                                    \
@@ -78,6 +80,7 @@ namespace agl::gpu::gl {
     X(Uniform4fv, PFNGLUNIFORM4FVPROC)                                  \
     X(UniformBlockBinding, PFNGLUNIFORMBLOCKBINDINGPROC)                \
     X(UseProgram, PFNGLUSEPROGRAMPROC)                                  \
+    X(VertexAttribDivisor, PFNGLVERTEXATTRIBDIVISORPROC)                \
     X(VertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)
 
 struct Functions {

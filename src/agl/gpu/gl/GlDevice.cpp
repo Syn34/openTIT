@@ -225,7 +225,9 @@ private:
 
     const GlProgram* PrepareDraw(uint32_t vertexCount);
     void DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData);
+    static void ApplyRestart(bool restart);
     void DrawIndexed(const cmd::DrawIndexed& draw);
+    void DrawInstances(const cmd::DrawInstances& draw, const float* constants);
     void DrawInline(const cmd::DrawInline& draw, const uint8_t* data);
     // A copy of the bound depth image for programs that read it.
     GLuint SnapshotDepth();
@@ -596,6 +598,9 @@ void GlDevice::RunCommand(const CommandList& list, const Command& command, int d
         },
         [&](const cmd::DrawArrays& c) { DrawArrays(c.primitive, c.first, c.count, nullptr); },
         [&](const cmd::DrawIndexed& c) { DrawIndexed(c); },
+        [&](const cmd::DrawInstances& c) {
+            DrawInstances(c, reinterpret_cast<const float*>(list.GetData(c.dataOffset)));
+        },
         [&](const cmd::DrawInline& c) { DrawInline(c, list.GetData(c.dataOffset)); },
         // Synchronisation, queries and flow.
         [&](const cmd::Reference& c) { m_reference = c.value; },
@@ -1229,6 +1234,16 @@ void GlDevice::DrawInline(const cmd::DrawInline& draw, const uint8_t* data)
     DrawArrays(draw.primitive, 0, draw.dwordCount * 4 / stride, data);
 }
 
+void GlDevice::ApplyRestart(bool restart)
+{
+    if (!restart) {
+        g_gl.Disable(GL_PRIMITIVE_RESTART);
+        return;
+    }
+    g_gl.Enable(GL_PRIMITIVE_RESTART);
+    g_gl.PrimitiveRestartIndex(GeometryCache::kRestart);
+}
+
 void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
 {
     const GlProgram* program = draw.indices.IsNull() ? nullptr : PrepareDraw(draw.count);
@@ -1243,15 +1258,58 @@ void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
     const uint32_t attributes = m_geometry.BindVertices(m_streams, indices.lowest, indices.highest - indices.lowest + 1,
                                                         nullptr);
     gl.Uniform1i(program->attributes, GLint(attributes));
-    if (restart) {
-        gl.Enable(GL_PRIMITIVE_RESTART);
-        gl.PrimitiveRestartIndex(GeometryCache::kRestart);
-    } else {
-        gl.Disable(GL_PRIMITIVE_RESTART);
-    }
+    ApplyRestart(restart);
     gl.DrawElementsBaseVertex(DrawMode(draw.primitive), GLsizei(indices.count), GL_UNSIGNED_INT,
                               reinterpret_cast<const void*>(indices.offset), -GLint(indices.lowest));
     TraceDraw("indexed", program, draw.primitive, draw.count);
+}
+
+// Rain is thousands of small meshes: one draw for all where the program can take the constants from
+// the instances, otherwise one after the other.
+void GlDevice::DrawInstances(const cmd::DrawInstances& draw, const float* constants)
+{
+    constexpr size_t kFloats = cmd::kInstanceConstants * 4;
+    const GlProgram* program = m_shaders.Find(m_vertexProgram, m_fragmentProgram);
+    if (!program)
+        return;
+    if (program->instanced < 0 || (draw.primitive == PrimitiveType::Quads && draw.indices.IsNull())) {
+        for (uint32_t i = 0; i < draw.instances; ++i) {
+            std::memcpy(m_vertexConstants.data(), constants + i * kFloats, kFloats * sizeof(float));
+            m_vertexConstantsDirty = true;
+            if (draw.indices.IsNull())
+                DrawArrays(draw.primitive, 0, draw.count, nullptr);
+            else
+                DrawIndexed(cmd::DrawIndexed{ draw.primitive, draw.count, draw.indexType, draw.indices });
+        }
+        return;
+    }
+    program = PrepareDraw(draw.count * draw.instances);
+    if (!program)
+        return;
+    const Functions& gl = g_gl;
+    IndexRange indices;
+    uint32_t first = 0, vertices = draw.count;
+    const bool restart = m_state.restartIndexEnable && !draw.indices.IsNull();
+    if (!draw.indices.IsNull()) {
+        if (!m_geometry.BindIndices({ draw.primitive, draw.count, draw.indexType, draw.indices },
+                                    restart ? &m_state.restartIndex : nullptr, indices))
+            return;
+        first = indices.lowest;
+        vertices = indices.highest - indices.lowest + 1;
+    }
+    gl.Uniform1i(program->attributes, GLint(m_geometry.BindVertices(m_streams, first, vertices, nullptr)));
+    gl.Uniform1i(program->instanced, 1);
+    ApplyRestart(restart);
+    m_geometry.BindInstances(constants, draw.instances);
+    if (draw.indices.IsNull())
+        gl.DrawArraysInstanced(DrawMode(draw.primitive), 0, GLsizei(draw.count), GLsizei(draw.instances));
+    else
+        gl.DrawElementsInstancedBaseVertex(DrawMode(draw.primitive), GLsizei(indices.count), GL_UNSIGNED_INT,
+                                           reinterpret_cast<const void*>(indices.offset), GLsizei(draw.instances),
+                                           -GLint(indices.lowest));
+    m_geometry.UnbindInstances();
+    gl.Uniform1i(program->instanced, 0);
+    TraceDraw("instances", program, draw.primitive, draw.count * draw.instances);
 }
 
 // --- copies -----------------------------------------------------------------------------

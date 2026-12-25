@@ -40,6 +40,14 @@ layout(location = 8) in vec4 aTexCoord;
 layout(location = 9) in vec4 aTexCoord2;
 layout(location = 14) in vec4 aTangent;
 layout(location = 15) in vec4 aBinormal;
+#ifdef INSTANCED
+layout(location = 4) in vec4 aInstanceRow0;
+layout(location = 5) in vec4 aInstanceRow1;
+layout(location = 6) in vec4 aInstanceRow2;
+layout(location = 10) in vec4 aInstanceRow3;
+layout(location = 11) in vec4 aInstanceColor;
+uniform int uInstanced;         // these instead of the registers 0..4
+#endif
 uniform int uAttributes;        // attributes the mesh has, one bit each
 uniform int uBranches;          // the item's switches
 uniform vec4 uClipScale;
@@ -168,6 +176,11 @@ void main()
     position = world;
 #endif
     vec4 clip = vec4(dot(vc[0], position), dot(vc[1], position), dot(vc[2], position), dot(vc[3], position));
+#ifdef INSTANCED
+    if (uInstanced != 0)
+        clip = vec4(dot(aInstanceRow0, position), dot(aInstanceRow1, position), dot(aInstanceRow2, position),
+                    dot(aInstanceRow3, position));
+#endif
     vFog = 0.0;
 #ifdef FOG
     vFog = clamp((clip.z - vc[32].x) * vc[32].y, 0.0, 1.0) * vc[32].w;
@@ -175,7 +188,11 @@ void main()
 
     vColor = color;
 #ifdef TINT
+#ifdef INSTANCED
+    vColor *= uInstanced != 0 ? aInstanceColor : vc[TINT];
+#else
     vColor *= vc[TINT];
+#endif
 #endif
 #ifdef VERTEX_LIGHTS
     vColor.rgb = color.rgb + LIGHT(0).rgb + min(SunLight(normal), 1.0) + LocalLights(vPosition, normal);
@@ -687,7 +704,7 @@ const char kFins[] = "#define FUR\n#define FOG\n#define FUR_VERTEX 5\n#define FI
 const Family kFamilies[] = {
     { "SprParticle_Soft", "#define SOFT_UNIT 1\n", 0, false, 0, 0, 0 },
     { "SprParticle", "", 0, false, 0, 0, 0 },
-    { "GeoParticle", "#define TINT 4\n#define LEAST_ALPHA 0\n#define FOG\n", 0, false, 0, 0, 0 },
+    { "GeoParticle", "#define INSTANCED\n#define TINT 4\n#define LEAST_ALPHA 0\n#define FOG\n", 0, false, 0, 0, 0 },
     { "Sly2UV", "#define TWO_LAYERS 0\n#define SECOND_UV\n#define MOVES_SECOND_LAYER\n#define LAYERS_ALPHA(a) 1.0\n#define FOG\n", 4, false, 0, 0, 0 },
     { "SlyCaustics", "#define CAUSTICS\n#define FOG\n", 4, false, 0, 0, 0 },
     { "SlyCharacter2", "#define TONED\n#define RAMP_UNIT 1\n#define AMBIENT_CUBE 10\n#define WORLD_ROWS 6\n#define ALPHA_SLOT 2\n#define FOG\n",

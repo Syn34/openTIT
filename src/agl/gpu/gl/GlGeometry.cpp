@@ -282,6 +282,28 @@ uint32_t GeometryCache::BindVertices(const std::array<VertexStream, kMaxVertexAt
     return used;
 }
 
+void GeometryCache::BindInstances(const float* constants, uint32_t count)
+{
+    constexpr size_t kRow = 4 * sizeof(float);
+    constexpr size_t kStride = cmd::kInstanceConstants * kRow;
+    GLintptr offset = m_vertices.Append(constants, count * kStride);
+    m_stats.bytesStreamed += count * kStride;
+    for (GLuint attribute : kInstanceAttributes) {
+        g_gl.EnableVertexAttribArray(attribute);
+        g_gl.VertexAttribPointer(attribute, 4, GL_FLOAT, GL_FALSE, GLsizei(kStride), reinterpret_cast<const void*>(offset));
+        g_gl.VertexAttribDivisor(attribute, 1);
+        offset += GLintptr(kRow);
+    }
+}
+
+void GeometryCache::UnbindInstances()
+{
+    for (GLuint attribute : kInstanceAttributes) {
+        g_gl.VertexAttribDivisor(attribute, 0);
+        g_gl.DisableVertexAttribArray(attribute);
+    }
+}
+
 // --- indices --------------------------------------------------------------------------
 
 bool GeometryCache::BindIndices(const cmd::DrawIndexed& draw, const uint32_t* restartIndex, IndexRange& out)

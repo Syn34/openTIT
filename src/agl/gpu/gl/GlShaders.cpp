@@ -586,6 +586,7 @@ void FinishProgram(GlProgram& program, const std::string& defines)
     program.alphaFunc = gl.GetUniformLocation(program.id, "uAlphaFunc");
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
     program.line = gl.GetUniformLocation(program.id, "uLine");
+    program.instanced = gl.GetUniformLocation(program.id, "uInstanced");
     program.depthBounds = gl.GetUniformLocation(program.id, "uDepthBounds");
     gl.UseProgram(program.id);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit) {

@@ -92,6 +92,10 @@ struct InlineVertexFormat { uint8_t index; uint8_t stride; uint8_t size; VertexA
 struct InvalidateVertexCache {};
 struct DrawArrays        { PrimitiveType primitive; uint32_t first; uint32_t count; };
 struct DrawIndexed       { PrimitiveType primitive; uint32_t count; IndexType indexType; GpuPtr indices; };
+constexpr uint32_t kInstanceConstants = 5;
+// PC: one mesh many times. Every instance has its own vertex constants 0..4 (kInstanceConstants).
+struct DrawInstances     { PrimitiveType primitive; uint32_t count; IndexType indexType; GpuPtr indices;   // no indices: 'count' vertices
+                           uint32_t instances; size_t dataOffset; };
 struct DrawInline        { PrimitiveType primitive; uint32_t dwordCount; size_t dataOffset; };
 
 // --- synchronisation, reports, flow ---
@@ -156,7 +160,7 @@ using Command = std::variant<
     cmd::InvalidateTextureCache,
     cmd::VertexProgram, cmd::VertexConstants, cmd::TransformBranchBits, cmd::FragmentProgram,
     cmd::FragmentProgramAddress,
-    cmd::VertexAttribute, cmd::InlineVertexFormat, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInline,
+    cmd::VertexAttribute, cmd::InlineVertexFormat, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInstances, cmd::DrawInline,
     cmd::Reference, cmd::WaitLabel, cmd::WriteLabel, cmd::TimeStamp, cmd::ZPassPixelCountEnable,
     cmd::ClearReport, cmd::GetReport, cmd::ReportLocation, cmd::Call, cmd::Return, cmd::Jump, cmd::Nop,
     cmd::Flip, cmd::InlineTransfer, cmd::CopyImage, cmd::ScaleImage,
@@ -260,6 +264,10 @@ public:
     void InvalidateVertexCache();
     void DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count);
     void DrawIndexArray(PrimitiveType primitive, uint32_t count, IndexType indexType, GpuPtr indices);
+    // PC: draws the mesh once per instance. 'constants' holds the vertex constants 0..4 of each (20 floats):
+    // the rows of its matrix and its colour.
+    void DrawInstances(PrimitiveType primitive, uint32_t count, IndexType indexType, GpuPtr indices, uint32_t instances,
+                       const float* constants);
     // Draws vertices whose attribute data is embedded in the list.
     void DrawInlineArray(PrimitiveType primitive, uint32_t dwordCount, const void* data);
 

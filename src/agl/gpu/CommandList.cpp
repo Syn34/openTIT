@@ -507,6 +507,15 @@ void CommandList::DrawIndexArray(PrimitiveType primitive, uint32_t count, IndexT
     Push(cmd::DrawIndexed{primitive, count, indexType, indices});
 }
 
+void CommandList::DrawInstances(PrimitiveType primitive, uint32_t count, IndexType indexType, GpuPtr indices,
+                                uint32_t instances, const float* constants)
+{
+    if (count == 0 || instances == 0)
+        return;
+    const size_t offset = PushData(constants, size_t(instances) * cmd::kInstanceConstants * 4 * sizeof(float));
+    Push(cmd::DrawInstances{primitive, count, indexType, indices, instances, offset});
+}
+
 // @func 0x005E51AC cellGcmSetDrawInlineArray (unchecked)
 void CommandList::DrawInlineArray(PrimitiveType primitive, uint32_t dwordCount, const void* data)
 {

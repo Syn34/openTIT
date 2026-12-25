@@ -128,24 +128,18 @@ float LerpKeys(const float* keys, float position)
     return keys[key] + (keys[key + 1] - keys[key]) * frac;
 }
 
-// Vertex constants 0-3: world * viewProj, uploaded as columns.
-void UploadWorldViewProjection(const ape::Matrix34& world, const ape::Matrix44& viewProj)
+// Vertex constants 0-3: world * viewProj, by columns.
+void WorldViewProjectionColumns(const ape::Matrix34& world, const ape::Matrix44& viewProj, float columns[16])
 {
     const ape::Vec4* p = viewProj.rows;
-    float m[4][4];
     for (int i = 0; i < 4; ++i) {
         const ape::Vec3& r = Row(world, i);
         const float w = i == 3 ? 1.0f : 0.0f;
-        m[i][0] = r.x * p[0].x + r.y * p[1].x + r.z * p[2].x + w * p[3].x;
-        m[i][1] = r.x * p[0].y + r.y * p[1].y + r.z * p[2].y + w * p[3].y;
-        m[i][2] = r.x * p[0].z + r.y * p[1].z + r.z * p[2].z + w * p[3].z;
-        m[i][3] = r.x * p[0].w + r.y * p[1].w + r.z * p[2].w + w * p[3].w;
+        columns[i] = r.x * p[0].x + r.y * p[1].x + r.z * p[2].x + w * p[3].x;
+        columns[4 + i] = r.x * p[0].y + r.y * p[1].y + r.z * p[2].y + w * p[3].y;
+        columns[8 + i] = r.x * p[0].z + r.y * p[1].z + r.z * p[2].z + w * p[3].z;
+        columns[12 + i] = r.x * p[0].w + r.y * p[1].w + r.z * p[2].w + w * p[3].w;
     }
-    float columns[16];
-    for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r)
-            columns[c * 4 + r] = m[r][c];
-    Cmd().SetVertexProgramConstants(0, 16, columns);
 }
 
 // Draws a range of the quad indices.
@@ -516,27 +510,30 @@ void AglParticleEmitter::BindParticleMesh(uint32_t slot) const
 }
 
 // @func 0x00504F68 AglParticleEmitter::DrawParticleMesh
-void AglParticleEmitter::DrawParticleMesh(uint32_t slot, uint32_t index, const ape::Matrix44& viewProj) const
+// PC: the console set the matrix and the colour and drew, particle by particle. Rain alone is thousands
+// of them a frame, which is slow here: they are collected and drawn at once.
+void AglParticleEmitter::AddPlacedMesh(std::vector<float>& instances, const ape::Matrix34& world,
+                                       const float color[4], const ape::Matrix44& viewProj)
 {
-    float color[4];
-    ParticleColor(index, color);
-    DrawPlacedMesh(slot, g_scratch.rotation[index], color, viewProj);
+    float columns[16];
+    WorldViewProjectionColumns(world, viewProj, columns);
+    instances.insert(instances.end(), columns, columns + 16);
+    instances.insert(instances.end(), color, color + 4);
 }
 
-void AglParticleEmitter::DrawPlacedMesh(uint32_t slot, const ape::Matrix34& world, const float color[4],
-                                        const ape::Matrix44& viewProj) const
+// Draws the mesh for every collected particle and empties the collection.
+void AglParticleEmitter::DrawPlacedMeshes(uint32_t slot, std::vector<float>& instances) const
 {
-    UploadWorldViewProjection(world, viewProj);
-    gpu::CommandList& cmd = Cmd();
-    cmd.SetVertexProgramConstants(4, 4, color);
-
-    const AglSubMesh* mesh = m_props->meshes[slot];
-    CommitFragmentProgram();
-    const auto primitive = static_cast<gpu::PrimitiveType>(mesh->primitive);
-    if (mesh->indexCount != 0)
-        cmd.DrawIndexArray(primitive, mesh->indexCount, static_cast<gpu::IndexType>(mesh->field_3C), mesh->indices.Ptr());
-    else
-        cmd.DrawArrays(primitive, 0, mesh->vertexCount);
+    constexpr size_t kFloats = gpu::cmd::kInstanceConstants * 4;
+    if (!instances.empty() && slot < m_props->meshCount) {
+        const AglSubMesh* mesh = m_props->meshes[slot];
+        CommitFragmentProgram();
+        const bool indexed = mesh->indexCount != 0;
+        Cmd().DrawInstances(static_cast<gpu::PrimitiveType>(mesh->primitive), indexed ? mesh->indexCount : mesh->vertexCount,
+                            static_cast<gpu::IndexType>(mesh->field_3C), indexed ? mesh->indices.Ptr() : gpu::GpuPtr{},
+                            uint32_t(instances.size() / kFloats), instances.data());
+    }
+    instances.clear();
 }
 
 uint32_t AglParticleEmitter::PickParticleMesh(uint32_t index) const
@@ -547,25 +544,23 @@ uint32_t AglParticleEmitter::PickParticleMesh(uint32_t index) const
 // @func 0x005052FC AglParticleEmitter::DrawMeshParticles
 void AglParticleEmitter::DrawMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj)
 {
-    // Every particle picks one of the meshes with its seed. The first mesh
-    // is drawn straight away, the others are grouped and drawn mesh by mesh.
-    const uint32_t meshCount = m_props->meshCount;
-    BindParticleMesh(0);
-    std::memset(g_scratch.meshListCount, 0, sizeof(g_scratch.meshListCount));
+    // Every particle picks one of the meshes with its seed; they are drawn mesh by mesh.
+    constexpr uint32_t kMeshes = 5;
+    std::vector<float> instances[kMeshes];
+    const uint32_t meshCount = std::min<uint32_t>(m_props->meshCount, kMeshes);
     for (uint32_t n = packet.drawnCount; n-- > 0;) {
         const uint32_t pick = PickParticleMesh(n);
-        if (pick == 0) {
-            DrawParticleMesh(0, n, viewProj);
-        } else {
-            uint32_t& listCount = g_scratch.meshListCount[pick - 1];
-            g_scratch.meshLists[pick - 1][listCount++] = n;
-        }
+        if (pick >= meshCount)
+            continue;
+        float color[4];
+        ParticleColor(n, color);
+        AddPlacedMesh(instances[pick], g_scratch.rotation[n], color, viewProj);
     }
-    BindParticleMesh(1);
-    for (uint32_t list = 0; list + 1 < meshCount; ++list) {
-        for (uint32_t i = 0; i < g_scratch.meshListCount[list]; ++i)
-            DrawParticleMesh(list + 1, g_scratch.meshLists[list][i], viewProj);
-        BindParticleMesh(list + 2);
+    for (uint32_t mesh = 0; mesh < meshCount; ++mesh) {
+        if (instances[mesh].empty())
+            continue;
+        BindParticleMesh(mesh);
+        DrawPlacedMeshes(mesh, instances[mesh]);
     }
 }
 
@@ -742,12 +737,14 @@ void AglParticleEmitter::DrawJobMeshes(const AglParticleJobOutput& built)
     ApplyMaterial(material, material->shaderClass->GetTechnique(0));
     ApplyParticleStencilMask(m_props->field_45);
     const ape::Matrix44& viewProj = GetViewConstants().viewProj;
+    std::vector<float> instances;
     for (uint32_t mesh = 0; mesh < AglParticleJobOutput::kMaxMeshes; ++mesh) {
         if (counts[mesh] == 0)
             continue;
         BindParticleMesh(mesh);
         for (uint32_t i = 0; i < counts[mesh]; ++i)
-            DrawPlacedMesh(mesh, built.particles[mesh][i].world, built.particles[mesh][i].color, viewProj);
+            AddPlacedMesh(instances, built.particles[mesh][i].world, built.particles[mesh][i].color, viewProj);
+        DrawPlacedMeshes(mesh, instances);
     }
 }
 

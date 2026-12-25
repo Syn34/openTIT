@@ -44,6 +44,7 @@ struct GlProgram {
     GLint alphaRef = -1;
     GLint depthBounds = -1;      // the depth bounds test of the programs that do it themselves
     GLint line = -1;             // width of the lines the geometry stage widens
+    GLint instanced = -1;        // whether matrix and colour come with the instance (programs that can)
     bool clipPlanes = false;     // writes the distances of the six user clip planes
     uint32_t usedUnits = 0;      // bit per texture unit the program reads
 };

@@ -50,6 +50,9 @@ struct IndexRange {
     uint32_t highest = 0;
 };
 
+// Attributes no mesh uses: the rows of an instance's matrix and its colour (GlMaterials.cpp).
+constexpr GLuint kInstanceAttributes[cmd::kInstanceConstants] = { 4, 5, 6, 10, 11 };
+
 struct GeometryStats {
     uint64_t bytesStreamed = 0;
     uint32_t staticRanges = 0;    // ranges that have a buffer of their own
@@ -72,6 +75,11 @@ public:
     // attribute in use.
     uint32_t BindVertices(const std::array<VertexStream, kMaxVertexAttributes>& streams, uint32_t first, uint32_t count,
                           const uint8_t* inlineData);
+
+    // Points the attributes of the instances (kInstanceAttributes) at the constants of a DrawInstances
+    // command, and takes them away again.
+    void BindInstances(const float* constants, uint32_t count);
+    void UnbindInstances();
 
     // Binds the indices of a draw; quads become two triangles each. False
     // when they name no vertex. 'restartIndex' null: no primitive restart.

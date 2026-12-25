@@ -171,6 +171,7 @@ void NullDevice::Run(const CommandList& list, int depth)
                     Report("indexed draw with no index buffer");
                 ValidateDraw(c.primitive, c.count);
             },
+            [&](const cmd::DrawInstances& c) { ValidateDraw(c.primitive, c.count); },
             [&](const cmd::DrawInline& c) { ValidateDraw(c.primitive, c.dwordCount); },
             [&](const cmd::Reference& c) { m_reference = c.value; },
             [&](const cmd::WaitLabel& c) {
