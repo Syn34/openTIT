@@ -269,7 +269,8 @@ void UpdateTextOverride(float dt, HudTextOverride& state)
                     label->SetColor(g_gameMonetaryCollectCoinCounterCountUpTextColor.Get());
                     state.savedScale = label->GetScale();
                     const float* s = g_gameMonetaryCollectCoinCounterCountUpTextScale.Get();
-                    label->SetScale({s[0], s[1], s[2], 0.0f});
+                    const ape::Vec3& own = state.savedScale;
+                    label->SetScale({own.x * s[0], own.y * s[1], own.z * s[2], 0.0f});
                 }
             }
             PlayCounterSound(kSound_CountStart);

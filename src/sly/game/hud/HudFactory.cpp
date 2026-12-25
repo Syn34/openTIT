@@ -20,7 +20,7 @@ namespace hud {
 
 namespace {
 
-// Name of the element cached in HudManagerState::element394 (0x00F64D28).
+// The amount that flies to the coin counter (0x00F64D28).
 constexpr uint32_t kElementMonetaryCollectText = ape::NameHash("MonetaryCollectText");
 constexpr uint32_t kCoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
 
@@ -89,8 +89,8 @@ void BuildHudElements()
         if (HudObject* element = CreateElement(def))
             hud.objects.Add(def->name, element);
     }
-    hud.element394 = FindObjectElement(kElementMonetaryCollectText);
-    hud.coinCounter = FindObjectElement(kCoinCounter);
+    TextOverride().owner = FindObjectElement(kElementMonetaryCollectText);
+    TextOverride().element = FindObjectElement(kCoinCounter);
     hud.hudSuspended = false;
     hud.openWheel = nullptr;
 }

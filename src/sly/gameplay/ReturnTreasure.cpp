@@ -38,11 +38,15 @@ constexpr uint32_t kState_Lost = ape::NameHash("OnTreasureKill");
 constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // HUD element (0x00F64CCC), name not recovered
 constexpr uint32_t kHud_Message = 0x0001447Bu;
 
-// The radar's refresh (0x0029D838; `on` forces it even while it runs).
-void SetTargetingCarryFlag(entity::EntityComponent* targeting, bool on)
+// While a treasure is carried the radar points to the hideout, else to the
+// objective: it starts over at each change.
+void SetRadarReturnsTreasure(entity::EntityComponent* targeting, bool on)
 {
-    if (targeting)
-        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(on);
+    if (!targeting)
+        return;
+    auto* radar = static_cast<components::RadarComponent*>(targeting);
+    radar->returnsTreasure = on;
+    radar->RequestRefresh(true);
 }
 // The radar brings its job text up again when the treasure is lost.
 void SetTargetingLostFlag(entity::EntityComponent* targeting)
@@ -185,10 +189,7 @@ void ReturnTreasureMicrogame::Start(float limit, entity::Entity* newCarrier, ent
             if (var && var->GetType() == ape::AnimScriptVarType::Object)
                 static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(carrier->object);
         }
-        if (entity::EntityComponent* targeting = entity::EntityTargeting(carrier)) {
-            static_cast<components::RadarComponent*>(targeting)->flag922_1 = true;
-            SetTargetingCarryFlag(targeting, true);
-        }
+        SetRadarReturnsTreasure(entity::EntityTargeting(carrier), true);
     }
 
     if (newTreasure) {
@@ -284,8 +285,7 @@ void ReturnTreasureMicrogame::Stop(bool lost)
 
     entity::EntityComponent* targeting = carrier ? entity::EntityTargeting(carrier) : nullptr;
     if (carrier) {
-        if (targeting)
-            SetTargetingCarryFlag(targeting, false);
+        SetRadarReturnsTreasure(targeting, false);
         carrier->Release(false);
         carrier = nullptr;
     }

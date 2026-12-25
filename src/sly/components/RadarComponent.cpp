@@ -1245,7 +1245,7 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
     const LevelParams* level = g_game ? g_game->levelParams : nullptr;
     if (!level || (level->flags & LevelParams::kFlag_FreeRoam) == 0)
         return;
-    if (jobRunning && !flag922_1)
+    if (jobRunning && !returnsTreasure)
         return;
     goals::GoalMarker marker;
     const uint8_t white[4] = {0xFF, 0xFF, 0xFF, 0xFF};
@@ -1253,7 +1253,7 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
     marker.point = static_cast<ape::world::ApeObj*>(exitEnd);
     marker.field_28 = g_entityMarkerSafehouseDef.Get();
     marker.flags78 = kMarkerHideout | kMarkerNoFooter;
-    if (flag922_1)
+    if (returnsTreasure)
         marker.flags78 |= kMarkerDefault | kMarkerAlwaysShown | kMarkerArrowAlwaysShown;
     marker.radarPathWidth = 1.0f;
     list->markers.PushBack(marker);

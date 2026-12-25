@@ -544,8 +544,6 @@ struct HudManagerState {
     bool allEnabled = true;                      // 0x00F64CC4
     ape::ApeTArray<HudObject*> suspended;        // 0x0106C2C0 elements SuspendHud hid (a refresh drops them)
     bool hudSuspended = false;                   // 0x0106C3C0
-    HudObject* element394 = nullptr;             // 0x0106C394 element "MonetaryCollectText" (0x00F64D28)
-    HudObject* coinCounter = nullptr;            // 0x0106C398 "CoinCounter" (0x00F64CDC)
     HudObject* openWheel = nullptr;              // 0x00F64CC8 the open item wheel (set by the game update)
     ape::ApeTSortedMap<HudObjectDef*> defs;      // 0x0106C210 element definitions by name
     entity::Entity* contextEntity = nullptr;     // 0x00F64CB4 owner the next meter A follows
@@ -624,8 +622,8 @@ struct HudTextOverride {
     uint8_t savedColor[4] = {};         // +0x40 label colour to restore
     ape::Vec3 savedScale{};             // +0x50 label scale to restore (zero: nothing saved)
     const uint8_t* profileIndex = nullptr;   // +0x60 profile whose coin count the counter reaches
-    HudObject* owner = nullptr;         // +0x64 flies in; refreshed when the override ends
-    HudObject* element = nullptr;       // +0x68 element whose label is restyled
+    HudObject* owner = nullptr;         // +0x64 "MonetaryCollectText": flies in; refreshed when the override ends
+    HudObject* element = nullptr;       // +0x68 "CoinCounter", whose label is restyled
     float value = 0.0f;                 // +0x6C value shown
     float target = 0.0f;                // +0x70 value to count to (at least the profile's coins)
     float rate = 0.0f;                  // +0x74 count per second

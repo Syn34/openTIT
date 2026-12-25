@@ -177,7 +177,7 @@ public:
     bool triggersCollected = false;// +0x921 bit 6
     bool showOption3 = false;      // +0x921 bit 7 (player option 3)
     bool buttonHeld = false;       // +0x922 bit 0 the radar button is down
-    bool flag922_1 = false;        // +0x922 bit 1. NOTE: set outside the ported code
+    bool returnsTreasure = false;  // +0x922 bit 1, set by the return treasure microgame
     bool ignoreEntities = false;   // +0x922 bit 2 desc +0x5C
     // @func 0x00772874 RadarComponent::IgnoresEntities
     bool IgnoresEntities() const { return ignoreEntities; }
