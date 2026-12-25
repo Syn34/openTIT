@@ -655,12 +655,12 @@ bool LaserUpdate(Laser& laser, float dt)
         return moved;
     for (LaserEndpoint& p : laser.points) {
         const uint32_t moveType = p.flags >> LaserEndpoint::kMoveTypeShift;
-        const bool splineMoves = p.spline && ((p.flags & LaserEndpoint::kMoveable) || moveType == 2 ||
-                                              (moveType == 1 && p.speed > 0.0f));
+        const bool splineMoves = p.spline && ((p.flags & LaserEndpoint::kMoveable) ||
+                                              ((moveType == 1 || moveType == 2) && p.speed > 0.0f));
         if (!p.object && !splineMoves)
             continue;
         if (!p.object) {
-            // Type 1 wraps around the spline, the other types reflect at its ends.
+            // Type 1 wraps around the spline, the other types turn round at its ends.
             const float direction = (p.flags & LaserEndpoint::kReverse) ? -1.0f : 1.0f;
             const float pos = dt * p.speed * direction + p.splinePos;
             const float whole = std::trunc(pos);
@@ -672,8 +672,10 @@ bool LaserUpdate(Laser& laser, float dt)
                     p.splinePos = (pos - whole) + 1.0f;
             } else if (pos > 1.0f) {
                 p.splinePos = 1.0f - (pos - whole);
+                p.flags |= LaserEndpoint::kReverse;
             } else if (pos < 0.0f) {
                 p.splinePos = whole - pos;
+                p.flags &= ~LaserEndpoint::kReverse;
             }
         } else {
             LaserGroup* group = laser.group;
