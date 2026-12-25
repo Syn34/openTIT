@@ -52,6 +52,9 @@ enum class MessageAnswer { Unavailable, Yes, No };
 MessageAnswer AskInWindow(const std::string& text, bool yesNo, bool defaultNo);
 bool IsWindowThread();
 
+// Whether the game gets the motion sensors of the pads; without them the left stick stands in.
+void UseMotionSensors(bool use);
+
 // OpenGL context of the game window. A context belongs to one thread at a
 // time: whoever makes it current must release it again.
 bool AcquireGlContext();

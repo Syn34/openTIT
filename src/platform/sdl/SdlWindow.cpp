@@ -6,6 +6,11 @@
 #include "platform/Platform.h"
 #include "platform/sdl/SdlBackends.h"
 
+#if defined(_WIN32)
+#include "platform/windows/Taskbar.h"
+#include <SDL_syswm.h>
+#endif
+
 #include <chrono>
 #include <atomic>
 #include <cmath>
@@ -116,6 +121,9 @@ bool StartWindowSystem()
         Log(LogLevel::Warning, "No display (%s): running headless\n", SDL_GetError());
         return false;
     }
+#if defined(_WIN32)
+    windows::NameForTaskbar();
+#endif
     SDL_EventState(SDL_DROPFILE, SDL_DISABLE);   // until AcceptDroppedFiles()
     g_window.started = true;
     g_window.mainThread = std::this_thread::get_id();
@@ -202,6 +210,12 @@ void SetWindowIcon(const uint8_t* rgba, int width, int height)
         return;
     SDL_SetWindowIcon(g_window.window, surface);
     SDL_FreeSurface(surface);
+#if defined(_WIN32)
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    if (SDL_GetWindowWMInfo(g_window.window, &info))
+        windows::SetTaskbarIcon(info.info.win.window, rgba, width, height);
+#endif
 }
 
 namespace {

@@ -81,6 +81,7 @@ constexpr StickDirection kStickDirections[4] = {
     {0.0f, 1.0f, ape::input::kButton_Down},
 };
 constexpr uint32_t kDPadButtons = 0xF;
+constexpr float kStickRepeatDelay = 0.3f;
 constexpr uint32_t kMaxRepeatStage = 6;
 constexpr float kStickDirectionHalfAngle = 0.7853981852531433f;   // 45 degrees
 
@@ -114,6 +115,7 @@ void AppPlayer::UpdateInput(float dt)
     analogMask = pad->GetAnalogValidMask();
 
     // In menus the left stick also drives the d-pad.
+    bool fromStick = false;
     if (padFlags & 0x8000) {
         const float x = (analogMask & 1) ? pad->GetAnalog(kAnalog_LeftX) : 0.0f;
         const float y = (analogMask & 2) ? pad->GetAnalog(kAnalog_LeftY) : 0.0f;
@@ -124,6 +126,7 @@ void AppPlayer::UpdateInput(float dt)
             for (const StickDirection& dir : kStickDirections) {
                 const float cosine = x * inv * dir.x + y * inv * dir.y;
                 if (cosine > 0.0f && crt::ACosF(std::clamp(cosine, -1.0f, 1.0f)) <= kStickDirectionHalfAngle) {
+                    fromStick = (inputFlags & kDPadButtons) == 0;
                     inputFlags |= dir.button;
                     if (repeatTimer == 0.0f && repeatStage == 0)
                         inputMask |= dir.button;
@@ -140,7 +143,11 @@ void AppPlayer::UpdateInput(float dt)
         repeatStage = 0;
     } else {
         repeatTimer += dt;
-        if (KeyRepeatDelay(repeatStage, (padFlags & 0x4000) != 0) <= repeatTimer) {
+        // PC: a held stick goes on step by step, not at the full speed of the d-pad (ten entries a second).
+        float delay = KeyRepeatDelay(repeatStage, (padFlags & 0x4000) != 0);
+        if (fromStick)
+            delay = std::max(delay, kStickRepeatDelay);
+        if (delay <= repeatTimer) {
             inputMask |= directions;
             repeatStage = static_cast<uint8_t>(std::min<uint32_t>(repeatStage + 1u, kMaxRepeatStage));
             repeatTimer = 0.0f;
@@ -167,7 +174,11 @@ void AppPlayer::UpdateInput(float dt)
         field_B5 |= 0x80;
     } else {
         field_B5 &= 0x7F;
-        if (pad->IsConnected() && pad->GetDeviceClass() != 1) {
+        // PC: a stick that steps through a menu does not move the pointer as well. On its way it would run into
+        // the next entry (which takes the pointer to its own middle) again in every frame.
+        if (padFlags & 0x8000) {
+            field_B5 |= 0x80;
+        } else if (pad->IsConnected() && pad->GetDeviceClass() != 1) {
             float x = pad->GetAnalog(kAnalog_LeftX);
             float y = pad->GetAnalog(kAnalog_LeftY);
             const float threshold = g_uIPointerThreshold.Get();

@@ -1,6 +1,8 @@
 // openTIT - The save slot page, see SaveSlotsMenu.h.
 #include "sly/game/SaveSlotsMenu.h"
 
+#include "sly/game/PcTexts.h"
+
 #include "ape/level/ApeGui.h"
 #include "ape/xml/ApeStringTable.h"
 #include "sly/game/AppRuntime.h"
@@ -146,8 +148,8 @@ std::string Description()
 {
     const SaveSlotInfo& slot = g_page.slots[g_page.focused];
     switch (g_page.question) {
-    case Question::Overwrite: return std::string("Overwrite this save?\\n") + kYesNo;
-    case Question::Load: return std::string("Load this save? Progress you have not saved is lost.\\n") + kYesNo;
+    case Question::Overwrite: return std::string(GetPcText(PcText::AskOverwrite)) + "\\n" + kYesNo;
+    case Question::Load: return std::string(GetPcText(PcText::AskLoad)) + "\\n" + kYesNo;
     case Question::Delete: return std::string(GameText(kText_Delete, "Delete file")) + "?\\n" + kYesNo;
     case Question::None: break;
     }
@@ -168,7 +170,7 @@ void RefreshDescription(ape::ApeGuiObject* page)
 void RefreshRow(ape::ApeGuiObject* page, int row)
 {
     const SaveSlotInfo& slot = g_page.slots[row];
-    std::string title = !slot.used ? "Empty" : slot.damaged ? "-" : slot.episode;
+    std::string title = !slot.used ? GetPcText(PcText::EmptySlot) : slot.damaged ? "-" : slot.episode;
     if (row == kAutoSaveSlot)
         title = std::string(GameText(kText_Autosave, "Autosave -")) + " " + title;
     const std::string name = RowName(row);
@@ -412,7 +414,7 @@ void SlyGame::UpdateSaveSlots()
         RefreshPage(page);
         if (result == kSave_Failed) {
             hud::PlayHudSound(sliderStopSound);
-            SetText(page, "Desc.Msg", "The game could not be saved. Is the disk full?");
+            SetText(page, "Desc.Msg", GetPcText(PcText::SaveFailed));
         }
         break;
     }

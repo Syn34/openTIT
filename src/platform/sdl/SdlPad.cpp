@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 
@@ -122,6 +123,8 @@ void Press(PadRawData& data, const PadButton& button, uint16_t pressure = 0xFF)
 constexpr float kSensorPerG = 113.0f;
 constexpr float kSensorPerQuarterTurn = 123.0f;
 
+std::atomic<bool> g_useMotion{true};
+
 bool HasMotion(SDL_GameController* controller)
 {
     return controller && SDL_GameControllerHasSensor(controller, SDL_SENSOR_ACCEL);
@@ -157,7 +160,8 @@ public:
             if (m_controllers[port])
                 p.capability |= kPadCap_Actuator;
             if (HasMotion(m_controllers[port])) {
-                p.setting |= m_settings[port] & kPadSetting_SensorMode;
+                if (g_useMotion)
+                    p.setting |= m_settings[port] & kPadSetting_SensorMode;
                 p.capability |= kPadCap_SensorMode;
             }
             ++info.nowConnect;
@@ -370,5 +374,11 @@ void HandlePadEvent(const SDL_Event& event)
 }
 
 } // namespace plat::sdl
+
+void plat::UseMotionSensors(bool use)
+{
+    sdl::g_useMotion = use;
+}
+
 
 #endif

@@ -2,7 +2,9 @@
 // and sliders of a page show the current settings).
 #include "sly/game/SlyGame.h"
 #include "sly/game/FrameRate.h"
+#include "sly/game/PcTexts.h"
 #include "sly/game/Resolution.h"
+#include "sly/game/Sixaxis.h"
 #include "sly/game/SaveSlotsMenu.h"
 
 #include "ape/core/ApeString.h"
@@ -16,6 +18,7 @@
 #include "sly/game/hud/HudHideoutMenu.h"
 #include "sly/game/hud/HudHooks.h"
 #include "sly/game/AppRuntime.h"
+#include "platform/Platform.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/goals/JobManager.h"
@@ -91,6 +94,7 @@ void SlyGame::RefreshControlsPage(ape::ApeGuiObject* screen)
     SetLabel(menu, "CameraX", NormalInverted(settings.flags & GameSettings::kFlag_InvertCameraX));
     SetLabel(menu, "CameraY", NormalInverted(settings.flags & GameSettings::kFlag_InvertCameraY));
     SetLabel(menu, "Vibration", OnOff(settings.flags & GameSettings::kFlag_Vibration));
+    BuildSixaxisLine(screen);   // PC
 }
 
 // @func 0x0046D5C8 SlyGame::RefreshAudioPage
@@ -156,7 +160,7 @@ void BuildResolutionLine(ape::ApeGuiObject* screen)
         arServer->SetFlag30(false);
         line->SetVisible(true);
     }
-    SetLabel(screen, "Data.Resolution", "Resolution");   // the game has no text for it
+    SetLabel(screen, "Data.Resolution", GetPcText(PcText::Resolution));
     SetLabel(screen, "Menu.Resolution", ResolutionName());
 }
 
@@ -228,6 +232,7 @@ void SlyGame::OnControlsPageAccept(const ape::GuiEvent& event)
     case kObj_Vibration: flag = GameSettings::kFlag_Vibration; break;
     case kObj_CameraX: flag = GameSettings::kFlag_InvertCameraX; break;
     case kObj_CameraY: flag = GameSettings::kFlag_InvertCameraY; break;
+    case ape::NameHash("Sixaxis"): UseSixaxis(!UsesSixaxis()); break;   // PC
     default: return;
     }
     settings.flags ^= flag;
@@ -765,8 +770,6 @@ const OptionDesc kDisplayOptionDescs[] = {
     {ape::NameHash("State"), "$STR_3DMODE_DESC"},
     {ape::NameHash("Radar"), "$STR_RADAR_DESC"},
     {ape::NameHash("ARServer"), "$STR_ARSERVER_DESC"},
-    {ape::NameHash("Resolution"), "A higher resolution gives a sharper picture but needs a faster graphics card."},
-    {ape::NameHash("FPS"), "Frames per second, from 60 to 250. You can also type the number."},
     {ape::NameHash("Language"), "$STR_LANGUAGE_DESC"},
     {ape::NameHash("Subtitles"), "$STR_SUBTITLES_DESC"},
     {ape::NameHash("Strength"), "$STR_3DSTRENGTH_DESC"},
@@ -789,6 +792,12 @@ const OptionDesc kAudioOptionDescs[] = {
 template <size_t N>
 const char* FindOptionDesc(const OptionDesc (&table)[N], uint32_t object)
 {
+    switch (object) {   // PC
+    case ape::NameHash("Resolution"): return GetPcText(PcText::ResolutionHelp);
+    case ape::NameHash("FPS"): return GetPcText(PcText::FpsHelp);
+    case ape::NameHash("Sixaxis"): return GetPcText(PcText::SixaxisHelp);
+    default: break;
+    }
     for (const OptionDesc& entry : table) {
         if (entry.object == object)
             return entry.desc;
@@ -1894,6 +1903,7 @@ bool SlyGame::OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event
             audio::g_volumeSettings.voiceScale = settings.volumes[2];
         } else if (page == kPausePage_Controls) {
             settings.ResetControls();
+            UseSixaxis(true);
             for (AppPlayer& player : GetAppRuntime().players)
                 player.SetRumblePaused(!(settings.flags & GameSettings::kFlag_Vibration));
         } else {
@@ -1976,6 +1986,7 @@ constexpr uint8_t kSubState_SystemMessage = 0x23;
 
 // Main menu buttons not shared with the pause menu.
 constexpr uint32_t kButton_NewGame = ape::NameHash("NewGame");
+constexpr uint32_t kButton_ExitToDesktop = ape::NameHash("ExitToDesktop");   // PC
 constexpr uint32_t kButton_DeleteSave = ape::NameHash("Delete");
 constexpr uint32_t kButton_Continue = kButton_Resume;   // 0x0CD71CA7, also "go" on the level pages
 // Title page buttons.
@@ -2002,6 +2013,28 @@ void SetContinueLook(ape::ApeGuiObject* button, bool enabled)
     color.a = enabled ? 0xFF : 0x41;
     button->SetColor(color);
     button->SetFlag30(enabled);
+}
+
+// PC: the last entry of the main menu, below `last`, ends the game.
+void BuildExitLine(ape::ApeGuiObject* last)
+{
+    ape::ApeGuiObject* menu = last->parent;
+    ape::ApeGuiObject* options = ape::FindGuiObject("Options", menu);
+    if (!menu || !options)
+        return;
+    ape::ApeGuiObject* line = ape::FindGuiObject("ExitToDesktop", menu);
+    if (!line) {
+        line = options->Clone("ExitToDesktop", menu, menu->owner, true);
+        if (!line)
+            return;
+        ape::Vec3 position = last->GetPosition();
+        position.y += last->GetPosition().y - options->GetPosition().y;
+        line->SetPosition(position);
+        for (const char* arrow : {"SelectL", "SelectR"})
+            if (ape::ApeGuiObject* object = ape::FindGuiObject(arrow, line))
+                object->SetVisible(false);
+    }
+    line->SetText(GetPcText(PcText::ExitToDesktop), false);
 }
 
 } // namespace
@@ -2134,6 +2167,10 @@ bool SlyGame::OnFrontMainEvent(const ape::GuiEvent& event)
             savedFocus[0] = button;
             OpenSaveSlots(false);
             break;
+        case kButton_ExitToDesktop:   // as closing the window
+            hud::PlayHudSound(menuOpenSound);
+            plat::PostSystemEvent(plat::kSystemEvent_RequestExitGame);
+            break;
         case kButton_NewGame:
             PauseFade(*this, false);
             ChangeState(1, kFront_NewGame);
@@ -2174,8 +2211,10 @@ bool SlyGame::OnFrontMainEvent(const ape::GuiEvent& event)
         ChangeState(1, kFront_Title);
         return true;
     case kGuiEvent_ScreenOpen:
-        if (ape::ApeGuiObject* unlockables = ape::FindGuiObject("Menu.Menu.Unlockables", event.object))
+        if (ape::ApeGuiObject* unlockables = ape::FindGuiObject("Menu.Menu.Unlockables", event.object)) {
             SetContinueLook(unlockables, (stateFlags & 0x80) != 0);
+            BuildExitLine(unlockables);   // PC
+        }
         return false;
     default:
         return false;

@@ -11,6 +11,7 @@ bool StartWindowSystem() { return false; }
 void StopWindowSystem() {}
 bool OpenGameWindow(const char*, int, int) { return false; }
 void SetWindowIcon(const uint8_t*, int, int) {}
+void UseMotionSensors(bool) {}
 void CloseGameWindow() {}
 bool HasGameWindow() { return false; }
 void PumpWindowEvents() {}

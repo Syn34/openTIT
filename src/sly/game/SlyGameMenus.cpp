@@ -1,6 +1,7 @@
 // openTIT - Game world: level requests, pause menu gate, yes/no prompts and
 // the small player block helpers of the game shell (0x004674C4-0x0048EE44).
 #include "sly/game/SlyGame.h"
+#include "sly/game/Sixaxis.h"
 #include "sly/game/FrameRate.h"
 #include "sly/game/Resolution.h"
 #include "sly/game/WindowIcon.h"
@@ -1841,6 +1842,7 @@ void SlyGame::LoadGui(int screens, bool devPaths)
     ShowMaskAsWindowIcon();   // PC
     ApplySavedResolution();   // PC
     ApplySavedFrameRate();
+    ApplySavedSixaxis();
     ape::SetGuiPadFilter(GamePadFilter, this);
     ape::SetGuiFilter(GameGuiFilter, this);
 }
