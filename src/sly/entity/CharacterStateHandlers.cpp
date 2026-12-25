@@ -4084,7 +4084,7 @@ ape::Vec3 WithoutAlong(const ape::Vec3& v, const ape::Vec3& axis)
 
 // Swinging from a hook (attach kind Swing): a pendulum on a rope of length
 // HookSwing.Offset.y below the hook (the spline's t = 0 point). The swing
-// plane is upright, across the hook's x axis, turned to the character's side.
+// plane is upright and runs along the hook's z axis, the way the character faces.
 //  * first frame: the rope direction from the hook to the body; the entry
 //    velocity keeps its speed but is laid across the rope;
 //  * the velocity's part across the plane eases out (FrictionX), the rest
@@ -4109,10 +4109,10 @@ bool Character::HandleState38(const StateMessage& msg)
     if (msg.type != StateMachine::kMsg_Update)
         return true;
 
-    // The swing plane: upright, across the hook's x axis, on the character's side.
+    // The swing plane: upright, along the hook's z axis, x on the character's right.
     ape::Matrix34 plane = data->spline->GetWorld();
     plane.yAxis = kSwingUp;
-    plane.xAxis = Cross3(kSwingUp, plane.xAxis);
+    plane.xAxis = Cross3(kSwingUp, plane.zAxis);
     plane.zAxis = Cross3(plane.xAxis, kSwingUp);
     ape::Matrix34NormalizeAxes(plane);
     if (Dot3(plane.xAxis, transform.xAxis) < 0.0f) {
