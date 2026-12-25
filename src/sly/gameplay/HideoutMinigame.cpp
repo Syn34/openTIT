@@ -1159,13 +1159,19 @@ bool HideoutMinigame::OnMessage(const Message& message)
             if (game::JobManager* jobs = game::GetJobManager()) {
                 static const float kBoxScale[2] = {1.0f, 1.0f};    // NOTE: console globals 0x01164AF4 /
                 static const float kBoxOffset[2] = {0.0f, 0.0f};   // 0x01164AFC (float pairs (1,1) / (0,0))
+                // PC: black at once, so the hideout does not show between the loading screen and the movie.
+                const auto goBlack = [owner] {
+                    owner->screenFade.Start(0.0f, {0, 0, 0, 0xFF}, {0, 0, 0, 0xFF}, false, true);
+                };
                 game::Job* episode = jobs->CurrentEpisode();
                 if (episode && episode == jobs->currentJob && !episode->Flag80() && episode->startMovie[0]) {
                     owner->ShowMessageBox(episode->startMovie, kBoxScale, kBoxOffset);
+                    goBlack();
                     episode->SetFlag80(true);
                 } else if (game::Episode* finished = jobs->lastFinished;
                            finished && !finished->field_194 && finished->movieOnJobComplete[0]) {
                     owner->ShowMessageBox(finished->movieOnJobComplete, kBoxScale, kBoxOffset);
+                    goBlack();
                     jobs->SetCompletionMovieShown(true);
                 }
             }

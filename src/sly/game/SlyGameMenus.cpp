@@ -956,10 +956,8 @@ void SlyGame::ShowMessageBox(const char* text, const float position[2], const fl
             data->flags |= 0x02000000u;
         headline->Refresh();
     }
-    // NOTE: the console fades between two colour words of its stack that are
-    // not set up here; the fade keeps the object's colours.
-    const ape::xml::Color8 none{0, 0, 0, 0};
-    screenFade.Start(g_gameFadeTime.Get(), none, none, false, false);
+    // The picture goes black until the movie starts.
+    screenFade.Start(g_gameFadeTime.Get(), {0, 0, 0, 0}, {0, 0, 0, 0xFF}, false, false);
 }
 
 // @func 0x004890A0 SlyGame::ShowTextPages
@@ -985,10 +983,8 @@ void SlyGame::ShowTextPages(const char (*pages)[0x80], int count, const float po
     std::memcpy(data->colorB, colorB, 4);
     data->flags = (data->flags & 0xC3FFFFFFu) | (fromFrontEnd ? 0x20000000u : 0u) | (optionA ? 0x08000000u : 0u) |
                   (optionB ? 0x04000000u : 0u);
-    if (fade) {
-        const ape::xml::Color8 none{0, 0, 0, 0};   // NOTE: see ShowMessageBox
-        screenFade.Start(g_gameFadeTime.Get(), none, none, false, false);
-    }
+    if (fade)
+        screenFade.Start(g_gameFadeTime.Get(), {0, 0, 0, 0}, {0, 0, 0, 0xFF}, false, false);
 }
 
 // @func 0x00489328 SlyGame::StartSpeakerDialog
