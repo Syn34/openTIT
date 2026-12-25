@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace plat {
 
@@ -136,6 +137,20 @@ std::string ToHostPath(const char* gamePath);
 std::string ToWritablePath(const char* gamePath);
 // `folder` (with its slash) + `relative`, spelled in the case the host has it.
 std::string FindHostPath(const std::string& folder, const std::string& relative);
+
+// What a path of the host's file system (UTF-8) leads to. A file or folder inside a mounted disc
+// image (platform/DiscImage.h) counts like any other.
+struct HostEntry {
+    std::string name;       // without the path
+    bool isDirectory = false;
+    bool readOnly = false;
+    uint64_t size = 0;      // files only
+    int64_t modified = 0;   // seconds since 1970, 0 when unknown
+};
+bool GetHostEntry(const std::string& hostPath, HostEntry& entry);
+bool HostPathExists(const std::string& hostPath);
+// The contents of a folder in the order of their names; false when it cannot be opened.
+bool ListHostFolder(const std::string& hostPath, std::vector<HostEntry>& entries);
 
 class File {
 public:

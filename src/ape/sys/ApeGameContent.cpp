@@ -7,10 +7,11 @@
 #include "platform/UserFiles.h"
 
 #include <climits>
+#include <algorithm>
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <string>
 #include <system_error>
@@ -87,10 +88,12 @@ const Sfo& GetSfo()
     const std::filesystem::path root = std::filesystem::absolute(plat::HostPath(plat::GetDataRoot())).lexically_normal().parent_path();
     const std::filesystem::path candidates[] = { root.parent_path(), root };
     for (const std::filesystem::path& dir : candidates) {
-        std::ifstream in(dir / "PARAM.SFO", std::ios::binary);
-        if (!in)
+        const std::unique_ptr<plat::File> file =
+            plat::File::OpenHost(plat::ToUtf8(dir / "PARAM.SFO"), plat::File::Mode::Read);
+        if (!file)
             continue;
-        const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<uint8_t> data(size_t(std::max<int64_t>(file->Size(), 0)));
+        data.resize(file->Read(data.data(), data.size()));
         if (ParseSfo(data, s_sfo)) {
             s_sfo.directory = plat::ToUtf8(dir);
             break;

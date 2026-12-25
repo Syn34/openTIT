@@ -4,13 +4,17 @@
 #include "ape/file/Psarc.h"
 #include "ape/file/PsarcExport.h"
 #include "ape/sys/ApeNameBook.h"
+#include "platform/DiscImage.h"
 #include "platform/Platform.h"
 #include "platform/UserFiles.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <system_error>
+#include <vector>
 
 namespace ape::file {
 
@@ -35,9 +39,16 @@ std::string LowerName(const fs::path& path)
 }
 
 struct Search {
-    fs::path archive;       // empty = not found
-    fs::path gameFolder;    // a PS3_GAME or USRDIR folder seen on the way
+    fs::path archive;             // empty = not found
+    fs::path gameFolder;          // a PS3_GAME or USRDIR folder seen on the way
+    std::vector<fs::path> images; // disc images seen on the way
 };
+
+bool IsDiscImageName(const fs::path& path)
+{
+    const std::string name = LowerName(path);
+    return name.size() > 4 && name.compare(name.size() - 4, 4, ".iso") == 0;
+}
 
 // Breadth first, so the copy nearest to the folder given wins.
 void SearchBelow(const fs::path& start, int maxDepth, Search& search)
@@ -61,6 +72,8 @@ void SearchBelow(const fs::path& start, int maxDepth, Search& search)
                 search.archive = it->path();
                 return;
             }
+            if (IsDiscImageName(it->path()) && it->is_regular_file(ignored))
+                search.images.push_back(it->path());
             // Links are not followed: they can lead in circles.
             if (folder.depth < maxDepth && !it->is_symlink(ignored) && it->is_directory(ignored))
                 open.push_back({ it->path(), folder.depth + 1 });
@@ -94,6 +107,14 @@ GameFolder CheckArchive(const fs::path& archivePath)
         result.problem = "Sly4.psarc is empty (0 bytes). Copy it from your disc again.";
         return result;
     }
+    char magic[4] = {};
+    if (plat::IsInDiscImage(name) &&
+        (file->Read(magic, sizeof(magic)) != sizeof(magic) || std::memcmp(magic, "PSAR", 4) != 0)) {
+        result.problem = "This disc image is still encrypted, the way the disc itself is. The game needs a decrypted "
+                         "copy of it.";
+        return result;
+    }
+    file->Seek(0, SEEK_SET);
     std::string why;
     const std::unique_ptr<PsarcArchive> archive = PsarcArchive::Open(std::move(file), name.c_str(), &why);
     if (!archive) {
@@ -118,6 +139,43 @@ GameFolder CheckArchive(const fs::path& archivePath)
     return result;
 }
 
+// Path of Sly4.psarc in a mounted disc image; empty when it is not there.
+std::string FindArchiveInImage(const std::string& image)
+{
+    std::deque<std::string> open{ image };
+    while (!open.empty()) {
+        const std::string folder = std::move(open.front());
+        open.pop_front();
+        std::vector<plat::HostEntry> entries;
+        plat::ListHostFolder(folder, entries);
+        for (const plat::HostEntry& entry : entries) {
+            const std::string path = folder + "/" + entry.name;
+            if (entry.isDirectory)
+                open.push_back(path);
+            else if (LowerName(plat::HostPath(entry.name)) == kArchiveName)
+                return path;
+        }
+    }
+    return std::string();
+}
+
+GameFolder CheckDiscImage(const fs::path& imagePath)
+{
+    GameFolder result;
+    std::string image = plat::ToUtf8(imagePath);
+    std::replace(image.begin(), image.end(), '\\', '/');
+    if (!plat::MountDiscImage(image)) {
+        result.problem = "This file cannot be read as a disc image: " + plat::ToUtf8(imagePath.filename()) + ".";
+        return result;
+    }
+    const std::string archive = FindArchiveInImage(image);
+    if (archive.empty()) {
+        result.problem = "Sly4.psarc is not on this disc image. Is it the image of Sly Cooper: Thieves in Time?";
+        return result;
+    }
+    return CheckArchive(plat::HostPath(archive));
+}
+
 } // namespace
 
 GameFolder FindGameFolder(const std::string& path)
@@ -127,6 +185,10 @@ GameFolder FindGameFolder(const std::string& path)
     if (!start.has_filename())
         start = start.parent_path();   // a slash at the end
     GameFolder result;
+    // A folder in a disc image, as it was saved: the image itself is the file above it.
+    for (fs::path above = start; !above.empty() && above.has_filename(); above = above.parent_path())
+        if (IsDiscImageName(above) && fs::is_regular_file(above, ec))
+            return CheckDiscImage(above);
     if (!fs::exists(start, ec)) {
         result.problem = "This folder does not exist (any more): " + path;
         return result;
@@ -147,11 +209,19 @@ GameFolder FindGameFolder(const std::string& path)
     }
     if (!search.archive.empty())
         return CheckArchive(search.archive);
+    for (const fs::path& image : search.images) {
+        result = CheckDiscImage(image);
+        if (result.usable)
+            return result;
+    }
+    if (!search.images.empty())
+        return result;
     if (!search.gameFolder.empty())
         result.problem = "Sly4.psarc is missing. The game's folder is there (" + plat::ToUtf8(search.gameFolder.filename()) +
                          "), but this file, which holds nearly all of the game, is not in it.";
     else
-        result.problem = "Sly4.psarc was not found in what you dropped. It belongs in PS3_GAME, in the folder USRDIR.";
+        result.problem = "Sly4.psarc was not found in what you dropped. Drop the disc image (.iso) or "
+                         "the folder PS3_GAME.";
     return result;
 }
 

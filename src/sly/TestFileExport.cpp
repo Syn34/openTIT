@@ -4,6 +4,7 @@
 #include "agl/gpu/gl/GlDevice.h"
 #include "ape/file/PsarcExport.h"
 #include "platform/LogFile.h"
+#include "platform/DiscImage.h"
 #include "platform/Platform.h"
 #include "platform/UserFiles.h"
 #include "platform/Window.h"
@@ -65,6 +66,8 @@ std::filesystem::path OuterGameFolder(const std::string& dataRoot)
         if (name == inner && folder.has_parent_path())
             folder = folder.parent_path();
     }
+    if (plat::IsInDiscImage(plat::ToUtf8(folder)) && folder.has_parent_path())
+        folder = folder.parent_path();   // next to the image
     return folder;
 }
 

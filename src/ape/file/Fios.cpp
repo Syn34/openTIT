@@ -382,46 +382,28 @@ bool HostMedia::IsAvailable() const
 
 uint32_t StatHostPath(const std::string& hostPath, StatInfo& out)
 {
-    std::error_code ec;
-    const std::filesystem::path fsPath = plat::HostPath(hostPath);
-    const std::filesystem::file_status status = std::filesystem::status(fsPath, ec);
-    if (ec || !std::filesystem::exists(status))
+    plat::HostEntry entry;
+    if (!plat::GetHostEntry(hostPath, entry))
         return kError_BadPath;
     out = StatInfo{};
-    out.isDirectory = std::filesystem::is_directory(status);
-    if (!out.isDirectory)
-        out.size = std::filesystem::file_size(fsPath, ec);
-    const auto writeTime = std::filesystem::last_write_time(fsPath, ec);
-    if (!ec) {
-        // file_time_type's clock has no portable epoch: shift through "now".
-        const auto asSystem = std::chrono::system_clock::now() +
-            std::chrono::duration_cast<std::chrono::system_clock::duration>(
-                writeTime - std::filesystem::file_time_type::clock::now());
-        const auto sinceEpoch = std::chrono::duration_cast<std::chrono::seconds>(asSystem.time_since_epoch());
-        out.modifiedTime = uint64_t(std::max<int64_t>(0, sinceEpoch.count()));
-    }
-    out.readOnly = (status.permissions() & std::filesystem::perms::owner_write) == std::filesystem::perms::none;
+    out.isDirectory = entry.isDirectory;
+    out.size = entry.size;
+    out.modifiedTime = uint64_t(entry.modified);
+    out.readOnly = entry.readOnly;
     return kError_None;
 }
 
 uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry& out)
 {
-    std::error_code ec;
-    std::vector<std::filesystem::directory_entry> entries;
-    for (std::filesystem::directory_iterator it(plat::HostPath(hostPath), ec), end; !ec && it != end; it.increment(ec))
-        entries.push_back(*it);
-    if (ec)
+    std::vector<plat::HostEntry> entries;
+    if (!plat::ListHostFolder(hostPath, entries))
         return kError_BadPath;
-    // Directory order is not stable on every host; serve entries by name.
-    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.path() < b.path(); });
     if (index >= entries.size())
         return kError_EOF;
-    const auto& entry = entries[index];
     out = DirEntry{};
-    out.name = plat::ToUtf8(entry.path().filename());
-    out.isDirectory = entry.is_directory(ec);
-    if (!out.isDirectory)
-        out.size = entry.file_size(ec);
+    out.name = entries[index].name;
+    out.isDirectory = entries[index].isDirectory;
+    out.size = entries[index].size;
     return kError_None;
 }
 

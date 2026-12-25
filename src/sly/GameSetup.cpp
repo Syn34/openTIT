@@ -63,8 +63,8 @@ void ShowScreen(const SetupScreenText& text)
 SetupScreenText DropText(const std::string& problem)
 {
     SetupScreenText text;
-    text.heading = "Drag your Sly 4 game folder here";
-    text.body = "Drop it anywhere on this window. The disc's folder, PS3_GAME, USRDIR or the file Sly4.psarc will all do.";
+    text.heading = "Drag your Sly 4 disc image or game folder here";
+    text.body = "Drop it anywhere on this window. A disc image (.iso), the disc's folder, PS3_GAME, USRDIR or the file Sly4.psarc will all do.";
     text.problem = problem;
     text.footer = "Your game files stay where they are. Nothing is copied or changed, and you only do this once.";
     return text;
@@ -140,7 +140,7 @@ bool ChooseGameFolder(int& argc, char** argv, bool hasWindowSystem)
         if (!saved.empty()) {
             folder = FindGameFolder(saved);
             if (!folder.usable)
-                problem = PathExists(saved) ? folder.problem
+                problem = folder.problem.find("does not exist") == std::string::npos ? folder.problem
                                             : "The game is no longer in " + saved + ". Drop its folder here again.";
         }
         // The program may have been put next to PS3_GAME, or into the game's own folder.

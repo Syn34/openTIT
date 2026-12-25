@@ -2,6 +2,7 @@
 #include "platform/Platform.h"
 
 #include "platform/CrashReport.h"
+#include "platform/DiscImage.h"
 #include "platform/LogFile.h"
 #include "platform/UserFiles.h"
 #include "platform/Window.h"
@@ -355,6 +356,74 @@ MemoryInfo GetMemoryInfo()
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------
+bool GetHostEntry(const std::string& hostPath, HostEntry& entry)
+{
+    if (IsInDiscImage(hostPath))
+        return FindInDiscImage(hostPath, entry);
+    std::error_code ec;
+    const std::filesystem::path path = HostPath(hostPath);
+    const std::filesystem::file_status status = std::filesystem::status(path, ec);
+    if (ec || !std::filesystem::exists(status))
+        return false;
+    entry = HostEntry{};
+    entry.name = ToUtf8(path.filename());
+    entry.isDirectory = std::filesystem::is_directory(status);
+    entry.readOnly = (status.permissions() & std::filesystem::perms::owner_write) == std::filesystem::perms::none;
+    if (!entry.isDirectory) {
+        const std::uintmax_t size = std::filesystem::file_size(path, ec);
+        entry.size = ec ? 0 : size;
+    }
+    const auto writeTime = std::filesystem::last_write_time(path, ec);
+    if (!ec) {
+        // file_time_type's clock has no portable epoch: shift through "now".
+        const auto asSystem = std::chrono::system_clock::now() +
+                              std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                                  writeTime - std::filesystem::file_time_type::clock::now());
+        entry.modified = std::max<int64_t>(
+            0, std::chrono::duration_cast<std::chrono::seconds>(asSystem.time_since_epoch()).count());
+    }
+    return true;
+}
+
+bool HostPathExists(const std::string& hostPath)
+{
+    HostEntry entry;
+    if (IsInDiscImage(hostPath))
+        return FindInDiscImage(hostPath, entry);
+    std::error_code ec;
+    return std::filesystem::exists(HostPath(hostPath), ec);
+}
+
+bool ListHostFolder(const std::string& hostPath, std::vector<HostEntry>& entries)
+{
+    if (IsInDiscImage(hostPath)) {
+        HostEntry folder;
+        if (!FindInDiscImage(hostPath, folder) || !folder.isDirectory)
+            return false;
+        entries = ListDiscFolder(hostPath);
+    } else {
+        entries.clear();
+        std::error_code ec;
+        std::filesystem::directory_iterator it(HostPath(hostPath), ec);
+        for (const std::filesystem::directory_iterator end; !ec && it != end; it.increment(ec)) {
+            HostEntry entry;
+            entry.name = ToUtf8(it->path().filename());
+            std::error_code ignored;
+            entry.isDirectory = it->is_directory(ignored);
+            if (!entry.isDirectory) {
+                const std::uintmax_t size = it->file_size(ignored);
+                entry.size = ignored ? 0 : size;
+            }
+            entries.push_back(std::move(entry));
+        }
+        if (ec)
+            return false;
+    }
+    // The order folders are read in is not the same everywhere.
+    std::sort(entries.begin(), entries.end(), [](const HostEntry& a, const HostEntry& b) { return a.name < b.name; });
+    return true;
+}
+
 namespace {
 namespace fs = std::filesystem;
 
@@ -368,13 +437,11 @@ std::string FindNoCase(const std::string& directory, const std::string& name)
         return text;
     };
     const std::string wanted = lower(name);
-    std::error_code ec;
-    fs::directory_iterator it(HostPath(directory.empty() ? "." : directory), ec);
-    for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
-        std::string candidate = ToUtf8(it->path().filename());
-        if (lower(candidate) == wanted)
-            return candidate;
-    }
+    std::vector<HostEntry> entries;
+    ListHostFolder(directory.empty() ? "." : directory, entries);
+    for (const HostEntry& entry : entries)
+        if (lower(entry.name) == wanted)
+            return entry.name;
     return std::string();
 }
 
@@ -383,8 +450,7 @@ std::string FindNoCase(const std::string& directory, const std::string& name)
 // one that differs in case only; the rest of the path stays as asked for.
 std::string MatchPathCase(const std::string& root, const std::string& relative)
 {
-    std::error_code ec;
-    if (relative.empty() || fs::exists(HostPath(root + relative), ec))
+    if (relative.empty() || HostPathExists(root + relative))
         return root + relative;
     std::string path = root;
     size_t start = 0;
@@ -393,7 +459,7 @@ std::string MatchPathCase(const std::string& root, const std::string& relative)
         if (end == std::string::npos)
             end = relative.size();
         std::string part = relative.substr(start, end - start);
-        if (!part.empty() && part != "." && part != ".." && !fs::exists(HostPath(path + part), ec)) {
+        if (!part.empty() && part != "." && part != ".." && !HostPathExists(path + part)) {
             const std::string found = FindNoCase(path, part);
             if (found.empty())
                 return path + relative.substr(start);   // a new or a missing file
@@ -552,6 +618,8 @@ std::unique_ptr<File> File::Open(const char* gamePath, Mode mode)
 std::unique_ptr<File> File::OpenHost(const std::string& hostPath, Mode mode)
 {
     const char* fmode = mode == Mode::Read ? "rb" : mode == Mode::Write ? "wb" : "ab";
+    if (IsInDiscImage(hostPath))
+        return mode == Mode::Read ? OpenDiscFile(hostPath) : nullptr;
     std::error_code ec;
     if (fs::is_directory(HostPath(hostPath), ec))
         return nullptr;   // fopen() accepts folders on some systems
@@ -563,8 +631,8 @@ std::unique_ptr<File> File::OpenHost(const std::string& hostPath, Mode mode)
 
 bool FileExists(const char* gamePath)
 {
-    std::error_code ec;
-    return fs::is_regular_file(HostPath(ToHostPath(gamePath)), ec);
+    HostEntry entry;
+    return GetHostEntry(ToHostPath(gamePath), entry) && !entry.isDirectory;
 }
 
 } // namespace plat

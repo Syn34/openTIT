@@ -79,7 +79,8 @@ cmake --build build-win -j
 ## Running
 
 1. Start the program. Its window says "Drag your Sly 4 game folder here".
-2. Drag the folder of your own copy of the game onto it: the disc's folder, `PS3_GAME`,
+2. Drag your own copy of the game onto it: a disc image (`.iso`, decrypted; it is read as it is,
+   nothing has to be mounted or unpacked), the disc's folder, `PS3_GAME`,
    `USRDIR` or `Sly4.psarc` itself. A folder a few levels above works too. On Windows the folder can
    also be dropped on the icon of `sly4.exe`.
 3. The archive is checked and the game starts in the same window. The folder is remembered, so

@@ -160,8 +160,7 @@ bool RootExists(const std::string& root)
 {
     if (trace::IsEnabled())
         trace::IoText(0, "cellFsStat", root.c_str());
-    std::error_code ec;
-    return std::filesystem::exists(plat::HostPath(plat::ToHostPath(root.c_str())), ec);
+    return plat::HostPathExists(plat::ToHostPath(root.c_str()));
 }
 
 // @func 0x00606374 fios::ps3media::BuildPath
@@ -234,20 +233,15 @@ uint32_t GetDirectoryEntry(const std::string& root, DirectoryCursor& cursor, con
         BuildPath(root, relative, fullPath, sizeof(fullPath));
         if (trace::IsEnabled())
             trace::IoText(0, "cellFsOpendir", fullPath);
-        std::error_code ec;
-        std::filesystem::directory_iterator it(plat::HostPath(plat::ToHostPath(fullPath)), ec);
-        if (ec) {
+        const std::string folder = plat::ToHostPath(fullPath);
+        std::vector<plat::HostEntry> entries;
+        if (!plat::ListHostFolder(folder, entries)) {
             cursor.open = false;
-            return ec == std::errc::no_such_file_or_directory ? uint32_t(kError_BadPath) : uint32_t(kError_MediaGone);
+            return plat::HostPathExists(folder) ? uint32_t(kError_MediaGone) : uint32_t(kError_BadPath);
         }
         cursor.names.clear();
-        for (const auto& entry : it) {
-            std::string name = entry.path().filename().string();
-            if (entry.is_directory(ec))
-                name += '/';
-            cursor.names.push_back(std::move(name));
-        }
-        std::sort(cursor.names.begin(), cursor.names.end());   // the host's order is not stable
+        for (const plat::HostEntry& entry : entries)
+            cursor.names.push_back(entry.isDirectory ? entry.name + '/' : entry.name);
         cursor.path = relative;
         cursor.open = true;
     }
