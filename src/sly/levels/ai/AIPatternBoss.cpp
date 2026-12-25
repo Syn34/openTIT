@@ -247,7 +247,10 @@ void PatternBossAI::ShoveNearbyEntities()
 
     const ape::Vec3 boxMin{origin.x - kShoveRadius, origin.y - kShoveRadius, origin.z - kShoveDepth, 0.0f};
     const ape::Vec3 boxMax{origin.x + kShoveRadius, origin.y + kShoveRadius, origin.z + kShoveDepth, 0.0f};
-    for (physics::WorldObject* body : physics::QueryAabbObjects(boxMin, boxMax)) {
+    for (physics::WorldObject* object : physics::QueryAabbObjects(boxMin, boxMax)) {
+        const physics::Body* const body = object->AsBody();
+        if (!body)
+            continue;
         Entity* other = physics::OwnerEntity(body);
         if (!other)
             continue;
@@ -280,8 +283,8 @@ constexpr uint32_t kScriptVar_BeamEnd = ape::NameHash("localEyeMatrix");
 
 // @func 0x00029868 PatternBossAI::UpdateBeam
 // The boss's beam runs from its effect bone along the bone's z axis, at most
-// 40 units. The first non-hidden entity (type bit 0x2) in its path stops it
-// and takes a "Fire" hit of strength field_158; physical entities (type bit
+// 40 units. The first thing in its path stops it; an entity (type bit 0x2) takes
+// a "Fire" hit of strength field_158; physical entities (type bit
 // 0x2000) standing closer than the beam's end (measured on the ground plane)
 // are killed outright. The beam length is kept in field_15C and fed to the
 // effect script: the beam mesh is scaled to it and the end point var is set.
@@ -313,7 +316,10 @@ void PatternBossAI::UpdateBeam()
     std::vector<Entity*> victims;
     Entity* blocker = nullptr;
     float length = kBeamMaxLength;
-    for (physics::WorldObject* body : physics::QueryAabbObjects(boxMin, boxMax)) {
+    for (physics::WorldObject* object : physics::QueryAabbObjects(boxMin, boxMax)) {
+        const physics::Body* const body = object->AsBody();
+        if (!body)
+            continue;
         Entity* other = physics::OwnerEntity(body);
         if (other) {
             const uint32_t types = other->typeBits[0];
@@ -326,16 +332,13 @@ void PatternBossAI::UpdateBeam()
         }
         if (other == entity)
             continue;
-        // NOTE: the console measures to the body's own position; the owner's
-        // translation stands in for it (bodies without an owner are skipped).
-        if (!other)
-            continue;
-        const ape::Vec3& p = other->transform.translation;
+        // Blocks of the level (they have no owner) stop the beam too.
+        const ape::Vec3& p = body->Position();
         const float dx = p.x - origin.x, dy = p.y - origin.y, dz = p.z - origin.z;
         const float distance = std::sqrt(dx * dx + dy * dy + dz * dz) + 1.0f;
         if (distance < length) {
             length = distance;
-            blocker = (other->typeBits[0] & 0x2u) ? other : nullptr;
+            blocker = other && (other->typeBits[0] & 0x2u) ? other : nullptr;
         }
     }
 
