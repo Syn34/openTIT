@@ -1,5 +1,6 @@
 // openTIT - Small math helpers of the game layer.
 #include "sly/game/GameMath.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "agl/gpu/GpuTypes.h"
 #include "agl/AglDrawList.h"
 
@@ -292,8 +293,11 @@ float DampFactor(float factor, float dt)
 {
     if (factor < 0.0025f || factor > 0.9975f)
         return factor;
-    const int frames = std::min(std::max(int(dt * 60.0f + 0.5f), 1), 6);
     const float quantised = float(int(factor * 400.0f)) / 400.0f;
+    // PC: above 60 frames a second a frame is a part of one of the console's.
+    if (const float share = ape::FrameShare(); share < 1.0f)
+        return std::pow(quantised, std::min(std::max(dt * 60.0f, share), 6.0f));
+    const int frames = std::min(std::max(int(dt * 60.0f + 0.5f), 1), 6);
     return std::pow(quantised, float(frames));
 }
 

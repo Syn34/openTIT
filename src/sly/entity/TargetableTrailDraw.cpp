@@ -1,6 +1,7 @@
 // openTIT - drawing of SystemCrackerShip (the System Cracker figure): the hit fade,
 // the glowing tail and the electric paths it draws (0x00180150, 0x00180E50,
 // 0x00181DDC, 0x0018D200).
+#include "ape/sys/ApeFrameClock.h"
 #include "sly/entity/PropEntities.h"
 
 #include "agl/AglDrawList.h"
@@ -89,7 +90,8 @@ constexpr float kPi = 3.1415f;
 void SystemCrackerShip::DrawPathRibbon(const Trail& trail, const ape::ApeTArray<ape::Vec3>& points, bool flashStart,
                                  bool flashEnd, bool flared)
 {
-    s_trailClock += ape::RandomSigned(ape::g_gameRandom) * (1.0f / 60.0f) + (1.0f / 30.0f);
+    // PC: as much as the console's 60 frames a second add up to, however short the frames are.
+    s_trailClock += (ape::RandomSigned(ape::g_gameRandom) * (1.0f / 60.0f) + (1.0f / 30.0f)) * ape::FrameShare();
 
     const Color white = {0xFF, 0xFF, 0xFF, 0xFF};
     const Color startFlash = RandomColor(0xC0);

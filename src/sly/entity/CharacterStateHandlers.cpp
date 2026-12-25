@@ -1,6 +1,7 @@
 // openTIT - Character state table (0x00F64780) and the state handlers of
 // the movement states that are ported (0x00131798-0x00165198).
 #include "sly/entity/Character.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeShift.h"
 #include "sly/entity/RopeEntity.h"
 #include "ape/core/ApeString.h"
@@ -3851,7 +3852,8 @@ bool Character::HandleState40(const StateMessage& msg)
     if (data->flags & kSidle_Reversed)
         z = {-z.x, -z.y, -z.z, 0.0f};
     const ape::Vec3& face = transform.zAxis;
-    z = {face.x + (z.x - face.x) * 0.15f, face.y + (z.y - face.y) * 0.15f, face.z + (z.z - face.z) * 0.15f, 0.0f};
+    const float ease = ape::EasePerFrame(0.15f);
+    z = {face.x + (z.x - face.x) * ease, face.y + (z.y - face.y) * ease, face.z + (z.z - face.z) * ease, 0.0f};
     const ape::Vec3 y = frame.yAxis;
     const ape::Vec3 x = {y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x, 0.0f};
     frame.xAxis = x;
@@ -8300,8 +8302,9 @@ void AimMoveAdjust(Character* self, ape::Vec3& faceDir, float& stick)
         }
     }
 
+    const float keep = ape::KeepPerFrame(0.95f);
     for (float& weight : self->edgeBlock)
-        weight *= 0.95f;
+        weight *= keep;
 
     const ape::Vec3& position = physics->position;
     for (int offset = -2; offset <= 2; ++offset) {

@@ -1,6 +1,7 @@
 // openTIT - Game world: the option menu pages' refresh functions (labels
 // and sliders of a page show the current settings).
 #include "sly/game/SlyGame.h"
+#include "sly/game/FrameRate.h"
 #include "sly/game/Resolution.h"
 #include "sly/game/SaveSlotsMenu.h"
 
@@ -199,6 +200,7 @@ void SlyGame::RefreshDisplayPage(ape::ApeGuiObject* screen)
     }
     ape::ApeGuiObject* data = ape::FindGuiObject("Data", screen);
     BuildResolutionLine(screen);
+    BuildFrameRateLine(screen);   // PC
     if (!stereoTv) {
         // NOTE: the console looks these up under "Data" (null scope when
         // there is none).
@@ -449,6 +451,12 @@ void SlyGame::OnDisplayPageEvent(const ape::GuiEvent& event)
         if (event.type != kGuiEvent_Right && event.type != kGuiEvent_Left)
             break;
         hud::PlayHudSound(StepResolution(event.type == kGuiEvent_Right) ? toggleSound : sliderStopSound);
+        refresh();
+        break;
+    case ape::NameHash("FPS"):   // PC
+        if (event.type != kGuiEvent_Right && event.type != kGuiEvent_Left)
+            break;
+        hud::PlayHudSound(StepFrameRate(event.type == kGuiEvent_Right) ? sliderSound : sliderStopSound);
         refresh();
         break;
     case kObj_Brightness:
@@ -758,6 +766,7 @@ const OptionDesc kDisplayOptionDescs[] = {
     {ape::NameHash("Radar"), "$STR_RADAR_DESC"},
     {ape::NameHash("ARServer"), "$STR_ARSERVER_DESC"},
     {ape::NameHash("Resolution"), "A higher resolution gives a sharper picture but needs a faster graphics card."},
+    {ape::NameHash("FPS"), "Frames per second, from 60 to 250. You can also type the number."},
     {ape::NameHash("Language"), "$STR_LANGUAGE_DESC"},
     {ape::NameHash("Subtitles"), "$STR_SUBTITLES_DESC"},
     {ape::NameHash("Strength"), "$STR_3DSTRENGTH_DESC"},
@@ -1890,6 +1899,7 @@ bool SlyGame::OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event
         } else {
             settings.ResetDisplay();
             ResetResolution();
+            ResetFrameRate();
             ApplyGameLanguage(*this, settings.language);
             ApplyBrightness();
             ApplyStereoOptions();

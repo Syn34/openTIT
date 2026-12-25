@@ -1,5 +1,6 @@
 // openTIT - Entity classes built from a definition's collision object (see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "agl/AglResources.h"
 #include <cstring>
 #include "sly/gameplay/MinigameClasses.h"
@@ -971,9 +972,10 @@ void SystemCrackerDrone::PlaceOnStack()
     if (!stackObject) {
         // Free-standing: the up vector eases back to the world up (4% per
         // call) and tilts the heading frame.
-        field_1D0 = { field_1D0.x + (up.x - field_1D0.x) * 0.04f,
-                      field_1D0.y + (up.y - field_1D0.y) * 0.04f,
-                      field_1D0.z + (up.z - field_1D0.z) * 0.04f, 0.0f };
+        const float ease = ape::EasePerFrame(0.04f);
+        field_1D0 = { field_1D0.x + (up.x - field_1D0.x) * ease,
+                      field_1D0.y + (up.y - field_1D0.y) * ease,
+                      field_1D0.z + (up.z - field_1D0.z) * ease, 0.0f };
         ape::Vec3Normalize(field_1D0);
         ape::Quat tilt;
         ape::QuatRotationArc(tilt, up, field_1D0);

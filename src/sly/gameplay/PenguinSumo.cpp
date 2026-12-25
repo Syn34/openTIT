@@ -2,6 +2,7 @@
 // rounds (wait, shove, prompt duel or mash, ring out), the game's message
 // handler, montage frame, camera follow and constructor.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -695,9 +696,10 @@ void PenguinSumoMinigame::FollowCamera()
     const ape::Vec3& start = point->GetLocal().translation;
     const ape::Vec3& at = standIn->Position();
     ape::Vec3& eye = cameraMode->transform.translation;
-    eye.x += ((cameraAt.x - start.x) + at.x - eye.x) * kCameraEase;
-    eye.y += ((cameraAt.y - start.y) + at.y - eye.y) * kCameraEase;
-    eye.z += ((cameraAt.z - start.z) + at.z - eye.z) * kCameraEase;
+    const float ease = ape::EasePerFrame(kCameraEase);
+    eye.x += ((cameraAt.x - start.x) + at.x - eye.x) * ease;
+    eye.y += ((cameraAt.y - start.y) + at.y - eye.y) * ease;
+    eye.z += ((cameraAt.z - start.z) + at.z - eye.z) * ease;
 }
 
 // @func 0x004180E0 PenguinSumoMinigame::HandleGameMessage

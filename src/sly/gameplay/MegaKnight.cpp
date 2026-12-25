@@ -1,5 +1,6 @@
 // openTIT - Mega knight boss entity (0x0030C018-0x0031158C).
 #include "sly/gameplay/MegaKnight.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/game/GameMessages.h"
 #include "sly/tuning/TargetRangeTuning.h"
@@ -712,7 +713,7 @@ void MegaKnightStampRecord::Update(float dt)
             const float t = std::clamp(timer / g_megaKnightMissileReticleScaleTime.Get(), 0.0f, 1.0f);
             ape::Matrix34 frame = effect->transform;
             ape::Matrix34 turn = ape::world::kWorldIdentity;
-            ape::Matrix34RotationY(g_megaKnightMissileReticleRotSpeed.Get(), turn);
+            ape::Matrix34RotationY(g_megaKnightMissileReticleRotSpeed.Get() * ape::FrameShare(), turn);
             ape::Matrix34PreMultiply(frame, turn);
             effect->SetTransform(frame);
             const float scale = (1.0f - t) * g_megaKnightMissileReticleScaleMin.Get() +

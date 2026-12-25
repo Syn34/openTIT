@@ -1,6 +1,7 @@
 // The hacking shooter minigame (level mode 4, vtable 0x00B20748).
 #include "sly/gameplay/MinigameClasses.h"
 
+#include "ape/sys/ApeFrameClock.h"
 #include "agl/AglDrawList.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
@@ -774,7 +775,7 @@ void HackShooterFormation::Update(float dt)
 
         if (ent->health != enemy->startHealth)
             OnEnemyHit(enemy);
-        float regrown = std::min(ent->health + 0.0005f, ent->maxHealth);
+        float regrown = std::min(ent->health + 0.0005f * ape::FrameShare(), ent->maxHealth);
         const bool neighbourStanding =
             standing(enemy->up) || standing(enemy->down) || standing(enemy->left) || standing(enemy->right) ||
             standing(enemy->upLeft) || standing(enemy->upRight) || standing(enemy->downLeft) ||
@@ -799,7 +800,7 @@ void HackShooterFormation::Update(float dt)
         }
 
         if (enemy->flags & HackShooterEnemy::kFlag_Destroyed) {
-            regrown = std::min(regrown + 0.005f, ent->maxHealth);
+            regrown = std::min(regrown + 0.005f * ape::FrameShare(), ent->maxHealth);
             if (neighbourStanding)
                 setHealth(regrown);
             enemy->startHealth = ent->health;
@@ -824,11 +825,12 @@ void HackShooterFormation::Update(float dt)
         int count = 0;
         for (const HackShooterEnemy* n : around)
             count += standing(n) ? 1 : 0;
-        enemy->field_E0 = std::min(enemy->field_E0 * 0.95f, 2.0f);
+        enemy->field_E0 = std::min(enemy->field_E0 * ape::KeepPerFrame(0.95f), 2.0f);
         if (count == 0)
             continue;
-        const float share = enemy->field_E0 * 0.3f / float(count);
-        enemy->field_E0 *= 0.7f;
+        const float handedOn = enemy->field_E0 * ape::EasePerFrame(0.3f);
+        const float share = handedOn / float(count);
+        enemy->field_E0 -= handedOn;
         for (HackShooterEnemy* n : around) {
             if (standing(n))
                 n->field_E0 = std::min(n->field_E0 + share, 1.0f);

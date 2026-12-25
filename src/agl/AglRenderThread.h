@@ -73,6 +73,8 @@ void ReportGpuStall(uint32_t swapLabel);
 void SetGpuContextOwner(std::thread::id owner = std::thread::id());
 // Display refreshes each frame stays on screen (0x010F0E68; 2 runs at 30 Hz).
 void SetDisplayFrameInterval(uint32_t interval);
+// PC: frames a second while the game does not ask for fewer (60 on the console).
+void SetDisplayFrameRate(float framesPerSecond);
 // Display refresh rate in Hz (set by the video mode selection).
 void SetDisplayRefreshRate(float hz);
 // Clears the flip label count and the pending frame (display start-up).

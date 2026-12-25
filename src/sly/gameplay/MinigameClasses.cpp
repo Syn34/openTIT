@@ -1,6 +1,7 @@
 // openTIT - Minigame destructors and small overrides (see MinigameClasses.h).
 #include "sly/gameplay/MinigameClasses.h"
 
+#include "ape/sys/ApeFrameClock.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -277,9 +278,10 @@ void PingPongMinigame::Player::MoveToward(const ape::Vec3& target)
     ape::Matrix34FromRotationTranslation(world, character->transform, point);
     character->SetTransform(world);
 
-    if (param > pathParam + 0.001f)
+    const float still = 0.001f * ape::FrameShare();
+    if (param > pathParam + still)
         PlayClip(kClip_StepA, true);
-    else if (param < pathParam - 0.001f)
+    else if (param < pathParam - still)
         PlayClip(kClip_StepB, true);
     else
         PlayClip(kClip_IdleStance, true);
@@ -414,7 +416,7 @@ void PingPongMinigame::Player::UpdateReturn(float dt)
         distance = -distance;
     if (owner->GetGame()->camera == nullptr)
         return;
-    const float speed = (field_5E ? 1.4f : moveSpeed) * 0.1f * distance;
+    const float speed = (field_5E ? 1.4f : moveSpeed) * ape::EasePerFrame(0.1f) * distance;
     const ape::Vec3& at = character->transform.translation;
     MoveToward({at.x + tangent.x * speed, at.y + tangent.y * speed, at.z + tangent.z * speed, 0.0f});
 }

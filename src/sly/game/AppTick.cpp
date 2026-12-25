@@ -17,6 +17,7 @@
 #include "ape/sys/ApePlatform.h"
 #include "ape/world/ApeBase.h"
 #include "platform/Platform.h"
+#include "sly/game/FrameRate.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
@@ -288,6 +289,7 @@ int32_t AppTick(SlyApp& app)
         if (game.GetState(0) == 4)
             g_appState = kAppState_Quit;
     }
+    UpdateFrameRateTyping(game.menuFocus, dt);   // PC
     if (g_appState != kAppState_Suspended)
         ape::UpdateGui(dt);
     audio::UpdateAudio(dt, game.listener);

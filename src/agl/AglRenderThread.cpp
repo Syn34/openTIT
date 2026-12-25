@@ -29,6 +29,7 @@
 #include "platform/Window.h"
 
 #include <cmath>
+#include <atomic>
 #include <chrono>
 #include <algorithm>
 #include <condition_variable>
@@ -403,6 +404,7 @@ struct DisplayFrameState {
     uint32_t swapLabelRequested = 0;   // 0x01163FBC
     uint32_t swapLabelWritten = 0;     // 0x01163FC0
     float refreshRate = 60.0f;         // 0x010C5A34 display refresh rate in Hz
+    std::atomic<float> frameRate{60.0f};   // PC: frames a second the player chose (60 on the console)
     std::thread::id contextOwner;      // 0x010F0EB8 thread that took the GPU context (none by default)
 };
 DisplayFrameState g_display;
@@ -499,8 +501,17 @@ void WaitForPreviousFlip()
     }
 }
 
-// PC: one flip at most every 'frameInterval' refreshes of the game's own 60 Hz, whatever the
-// monitor does. Every half minute the log gets the frame rate.
+// PC: how long a frame lasts when the machine keeps up: the player's frame rate, or a number of
+// the console's 60 Hz refreshes when the game itself asks for a lower one.
+double WantedFrameSeconds()
+{
+    if (g_display.frameInterval > 1)
+        return double(g_display.frameInterval) / double(g_display.refreshRate);
+    return 1.0 / double(g_display.frameRate.load());
+}
+
+// PC: one flip at most every WantedFrameSeconds(), whatever the monitor does. Every half minute
+// the log gets the frame rate.
 void PaceFlip()
 {
     using Clock = std::chrono::steady_clock;
@@ -509,7 +520,8 @@ void PaceFlip()
     static double s_worstMs = 0.0, s_busyMs = 0.0;
 
     const Clock::time_point flipped = Clock::now();
-    if (!plat::PaceGameWindow(double(std::max(g_display.frameInterval, 1u)) / double(g_display.refreshRate)))
+    const double wanted = WantedFrameSeconds();
+    if (!plat::PaceGameWindow(wanted))
         return;
     const Clock::time_point now = Clock::now();
     if (s_last != Clock::time_point{}) {
@@ -517,7 +529,7 @@ void PaceFlip()
         const double frameMs = ms(now - s_last);
         s_busyMs += ms(flipped - s_last);
         s_worstMs = std::max(s_worstMs, frameMs);
-        s_late += frameMs > 1500.0 * double(std::max(g_display.frameInterval, 1u)) / double(g_display.refreshRate);
+        s_late += frameMs > 1500.0 * wanted;
         ++s_frames;
         if (const double reportMs = ms(now - s_reportStart); reportMs >= 30000.0) {
             plat::Log(plat::LogLevel::Info, "Frames: %.1f a second; %.1f ms of work each, the longest took %.0f ms, %u were late\n",
@@ -598,10 +610,22 @@ void PublishMeasuredFrameTime()
         const uint64_t nowUsec = plat::GetSystemTimeUsec();
         const double passed = s_lastFrameUsec != 0 ? double(nowUsec - s_lastFrameUsec) / 1000000.0 : 0.0;
         s_lastFrameUsec = nowUsec;
+        g_display.lastFrameVBlank = VBlankCount();
+        if (g_display.frameInterval <= 1 && g_display.frameRate.load() != g_display.refreshRate) {
+            // Another rate than the console's: the real time that passed, but an even step while
+            // the frames come on time (the rest of the time is made up for later).
+            constexpr double kOnTime = 0.15;
+            static double s_owed = 0.0;
+            const double wanted = WantedFrameSeconds();
+            s_owed = std::min(s_owed + passed, 4.0 / double(g_display.refreshRate));
+            const double step = std::fabs(s_owed - wanted) < kOnTime * wanted ? wanted : std::max(s_owed, 0.0);
+            s_owed -= step;
+            ape::g_measuredFrameTime = float(step);
+            return;
+        }
         const float refreshes = std::max(float(std::max(g_display.frameInterval, 1u)),
                                          float(std::lround(passed * double(g_display.refreshRate))));
         ape::g_measuredFrameTime = refreshes / g_display.refreshRate;
-        g_display.lastFrameVBlank = VBlankCount();
         return;
     }
     const uint32_t now = VBlankCount();
@@ -743,6 +767,11 @@ void ResetDisplayFlipState()
 int32_t GetFlipLabelValue()
 {
     return int32_t(g_display.flipLabelValue);
+}
+
+void SetDisplayFrameRate(float framesPerSecond)
+{
+    g_display.frameRate = framesPerSecond;
 }
 
 void SetDisplayFrameInterval(uint32_t interval)

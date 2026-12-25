@@ -4,6 +4,7 @@
 // band, fly, bounce, fall), the band, the pterodactyl and the game's set-up,
 // message handler and montage frame.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -533,7 +534,7 @@ void PenguinSlingshotMinigame::Band::Spring(float dt)
     const float a0 = -(pullSpeed * damping + pull * stiffness);
     const float x1 = half * a0 + pullSpeed * dt + pull;
     const float v1 = a0 * dt + pullSpeed;
-    side *= 0.9f * 0.9f;
+    side *= ape::KeepPerFrame(0.9f * 0.9f);
     const float a1 = -(v1 * damping + x1 * stiffness);
     pull = half * a1 + v1 * dt + x1;
     pullSpeed = a1 * dt + v1;

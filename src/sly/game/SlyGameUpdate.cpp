@@ -552,8 +552,9 @@ bool SlyGame::Update(float dt)
         step = timeSource->deltaTime;
     } else {
         const float maxStep = 1.0f / float(g_debugClockClampFreqMin.Get());
-        const float minStep = 1.0f / float(g_debugClockClampFreqMax.Get());
-        step = std::fmax(minStep, std::fmin(dt, maxStep));
+        // PC: the console also keeps the step above 1 / Debug.Clock.ClampFreqMax (60); here a
+        // frame can be shorter than that.
+        step = std::fmin(dt, maxStep);
     }
     if (dt == 0.0f)
         step = 0.0f;

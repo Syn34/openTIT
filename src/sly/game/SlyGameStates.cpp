@@ -1353,7 +1353,7 @@ static void UpdateFrameInterval(SlyGame& game)
     if (entity::Entity* character = game.players[0].character) {
         if (entity::EntityComponent* gadget = entity::EntityGadget(character)) {
             const bool viewUp = GadgetViewActive(gadget);
-            interval = viewUp ? 2 : DefaultFrameInterval();
+            interval = DefaultFrameInterval();   // PC: the console has 30 Hz while the view is up
             NotifyGadgetView(viewUp);
             GadgetCheckCutscene(gadget);
         }

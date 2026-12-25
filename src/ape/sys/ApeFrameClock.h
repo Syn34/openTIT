@@ -32,6 +32,14 @@ struct FrameClock {
 // render thread at the flip.
 extern float g_measuredFrameTime;
 
+// PC: which part of one of the console's 1/60 s frames this one is; 1 at 60 frames a second and
+// below. For code that does something once a frame: KeepPerFrame is what is left of a value the
+// console multiplies by `keep` every frame, EasePerFrame how far to go where it goes `ease` of
+// the way every frame.
+float FrameShare();
+float KeepPerFrame(float keep);
+float EasePerFrame(float ease);
+
 // Starts a frame (0x005DB6B8): advances the game random generator once and
 // the frame counter, takes the measured frame time (at most four frames of
 // the clock's rate) as the frame delta, adds it to the total and empties

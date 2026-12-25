@@ -1517,7 +1517,7 @@ void SystemCrackerDrone::UpdateDriving(float dt)
 
     // Turn the heading toward the wanted one the short way round, by
     // field_1F0 of the gap per update, kept in [0, 2pi].
-    TurnHeading(field_1F0);
+    TurnHeading(ape::EasePerFrame(field_1F0));
     const float heading = field_1E8;
 
     const float sinH = std::sin(heading);
@@ -3816,10 +3816,10 @@ void CollectItem::UpdateHudFlight(float dt)
 
 // @func 0x00202588 CollectItem::HudFlightCallback
 // NOTE: the console callback receives the frame time in a float register;
-// the PC world callback has none, so the app frame time is used.
+// the PC world callback has none, so the frame clock's is used.
 void CollectItem::HudFlightCallback(void* /*owner*/, Entity* entity)
 {
-    static_cast<CollectItem*>(entity)->UpdateHudFlight(GetAppRuntime().frameTime);
+    static_cast<CollectItem*>(entity)->UpdateHudFlight(ape::FrameDeltaTime());
 }
 
 // @func 0x001FFF58 CollectItem::Collect
@@ -4870,7 +4870,8 @@ ape::Vec3 Normalized(float x, float y, float z)
 // @func 0x00185D18 SystemCrackerShip::UpdateFollowFrame
 void SystemCrackerShip::UpdateFollowFrame()
 {
-    constexpr float kStep = 1.0f / 60.0f;
+    // PC: the console steps 1/60 s a frame; frames can be shorter here.
+    const float step = ape::FrameShare() / 60.0f;
     constexpr float kVerticalAim = 0.9f;
     constexpr float kAnchorSlack = 0.5f;
     constexpr float kLookRaise = 4.0f;
@@ -4893,7 +4894,7 @@ void SystemCrackerShip::UpdateFollowFrame()
         base.translation = RigidBodyPosition(rigidBody);
 
     for (FollowPoint& point : followPoints)
-        point.Step(*this, base, kStep);
+        point.Step(*this, base, step);
 
     // The tail trails the model part, one unit behind it.
     if (model && model->GetFirstChild()) {
@@ -4902,7 +4903,7 @@ void SystemCrackerShip::UpdateFollowFrame()
             tailFrame.translation.x -= tailFrame.zAxis.x;
             tailFrame.translation.y -= tailFrame.zAxis.y;
             tailFrame.translation.z -= tailFrame.zAxis.z;
-            followTail.Step(*this, tailFrame, kStep);
+            followTail.Step(*this, tailFrame, step);
         }
     }
 
@@ -4938,9 +4939,10 @@ void SystemCrackerShip::UpdateFollowFrame()
     }
     look = Normalized(look.x, look.y, look.z);
     const ape::Vec3 targetUp = grounded ? Normalized(normalSum.x, normalSum.y, normalSum.z) : worldUp;
-    smoothedUp = Normalized(smoothedUp.x + (targetUp.x - smoothedUp.x) * kUpEase,
-                            smoothedUp.y + (targetUp.y - smoothedUp.y) * kUpEase,
-                            smoothedUp.z + (targetUp.z - smoothedUp.z) * kUpEase);
+    const float ease = ape::EasePerFrame(kUpEase);
+    smoothedUp = Normalized(smoothedUp.x + (targetUp.x - smoothedUp.x) * ease,
+                            smoothedUp.y + (targetUp.y - smoothedUp.y) * ease,
+                            smoothedUp.z + (targetUp.z - smoothedUp.z) * ease);
 
     ape::Quat tilted{};
     ape::QuatMul(tilted, ShortestArc(worldUp, smoothedUp), rotation);

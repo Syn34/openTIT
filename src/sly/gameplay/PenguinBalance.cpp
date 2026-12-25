@@ -2,6 +2,7 @@
 // round hooks, the game frame (slots 28/34) and the penguins hopping onto
 // the board (PenguinBalanceRecord).
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeString.h"
 
 #include "sly/camera/CameraModes.h"
@@ -1185,10 +1186,11 @@ bool PenguinBalanceMinigame::HandleGameMessage(const Message& message)
     // While the intro runs the penguins are rushed and the balance settles.
     auto introFrame = [&]() {
         UpdatePenguins(dt * kIntroRush, false);
-        balance *= kIntroDamping;
-        balanceVelocity *= kIntroDamping;
-        motionTilt *= kIntroDamping;
-        boardTilt *= kIntroDamping;
+        const float keep = ape::KeepPerFrame(kIntroDamping);
+        balance *= keep;
+        balanceVelocity *= keep;
+        motionTilt *= keep;
+        boardTilt *= keep;
     };
 
     if (!flags[0]) {

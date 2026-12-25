@@ -1,5 +1,6 @@
 // openTIT - Projectiles (see Projectiles.h).
 #include "sly/entity/Projectiles.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeString.h"
 #include "sly/components/OffscreenMarker.h"
 #include "sly/game/SlyGame.h"
@@ -167,7 +168,7 @@ bool EntityProjectileMine::Update(float dt)
         tween_284.Update(dt);
         const float speed = mineDef->field_1A4 > 0.0f ? tween_284.value : flightSpeed;
         tween_2A8.Update(dt);
-        const float turnRate = tween_2A8.value;   // degrees per update
+        const float turnRate = tween_2A8.value * ape::FrameShare();   // degrees per update
 
         const auto normalized = [](const ape::Vec3& v) {
             const float inv = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);

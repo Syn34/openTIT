@@ -36,6 +36,12 @@ void PumpWindowEvents();
 void AcceptDroppedFiles(bool accept);
 std::string TakeDroppedFile();
 
+// Digits, backspace ('\b') and enter ('\n') typed on the keyboard since the last call, while they
+// are asked for; they do not act as pad buttons meanwhile.
+void AcceptTyping(bool accept);
+bool AcceptsTyping();
+std::string TakeTyping();
+
 // Shows a message box and waits for it; only logs the text when that is impossible.
 void ShowErrorMessage(const std::string& text);
 
@@ -51,8 +57,8 @@ bool IsWindowThread();
 bool AcquireGlContext();
 void ReleaseGlContext();
 void* GetGlFunction(const char* name);
-// 1 asks for the monitor's own rhythm. It is used on monitors of 60 Hz only; on any other the
-// frames are timed (PaceGameWindow).
+// 1 asks for the monitor's own rhythm. It is used when the monitor has the game's frame rate; on
+// any other the frames are timed (PaceGameWindow).
 void SetSwapInterval(int interval);
 void SwapGameWindow();
 // After a swap: waits until 'seconds' have passed since the frame before, unless the monitor has

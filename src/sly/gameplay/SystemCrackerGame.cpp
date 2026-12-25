@@ -2,6 +2,7 @@
 // slot 9): figure set-up, play, pause overlay, high scores and leaving.
 #include "sly/gameplay/MinigameClasses.h"
 
+#include "ape/sys/ApeFrameClock.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "ape/world/ApeDef.h"
@@ -351,7 +352,7 @@ void SystemCrackerGame::EnterInitials(float dt)
 // @func 0x003E02A0 SystemCrackerGame::UpdateSplitCameras
 void SystemCrackerGame::UpdateSplitCameras()
 {
-    constexpr float kFollowRate = 0.1f;   // share of the gap closed per frame
+    const float followRate = ape::EasePerFrame(0.1f);   // share of the gap closed per frame
     const float distance = g_mechanicSystemCrackerCameraDist.Get() * field_60;
     int view = 0;
     for (int i = 0; i < g_game->localPlayerCount; ++i) {
@@ -392,9 +393,9 @@ void SystemCrackerGame::UpdateSplitCameras()
         frame.yAxis = {yAxis.x, yAxis.y, yAxis.z, frame.yAxis.pad};
         frame.zAxis = {zAxis.x, zAxis.y, zAxis.z, frame.zAxis.pad};
         ape::Vec3& pos = frame.translation;
-        pos.x += (eye.x - pos.x) * kFollowRate;
-        pos.y += (eye.y - pos.y) * kFollowRate;
-        pos.z += (eye.z - pos.z) * kFollowRate;
+        pos.x += (eye.x - pos.x) * followRate;
+        pos.y += (eye.y - pos.y) * followRate;
+        pos.z += (eye.z - pos.z) * followRate;
 
         // The figure aims in its own view's frame.
         if (figure) {
@@ -410,14 +411,14 @@ void SystemCrackerGame::UpdateSplitCameras()
 // @func 0x003E0720 SystemCrackerGame::UpdateSharedCamera
 void SystemCrackerGame::UpdateSharedCamera()
 {
-    constexpr float kZoomStep = 0.07f;      // zoom change per frame at full push
+    const float zoomStep = 0.07f * ape::FrameShare();   // zoom change per frame at full push
     constexpr float kZoomOutFrom = 0.5f;    // screen spread that starts zooming out
     constexpr float kZoomInBelow = 0.4f;    // screen spread that starts zooming in
     constexpr float kMinZoomPush = 0.1f;
     constexpr float kZoomMin = 0.87f;
     constexpr float kZoomMax = 1.1f;
-    constexpr float kGroupFollow = 0.8f;    // with a camera definition, several figures
-    constexpr float kTopFollow = 0.1f;      // straight-down view
+    const float groupFollow = ape::EasePerFrame(0.8f);    // with a camera definition, several figures
+    const float topFollow = ape::EasePerFrame(0.1f);      // straight-down view
     constexpr int kMaxViews = 4;
 
     // Centre of the playing figures in the world and on screen.
@@ -471,11 +472,11 @@ void SystemCrackerGame::UpdateSharedCamera()
         if (spread >= kZoomOutFrom) {
             float push = std::fmin(std::fmax((spread - kZoomOutFrom) * 2.0f, 0.0f), 1.0f);
             push = std::fmax(push * push, kMinZoomPush);
-            field_5C += push * kZoomStep;
+            field_5C += push * zoomStep;
         }
         if (spread <= kZoomInBelow) {
             const float closeness = 1.0f - std::fmin(std::fmax(spread / kZoomInBelow, 0.0f), 1.0f);
-            field_5C -= closeness * closeness * kZoomStep;
+            field_5C -= closeness * closeness * zoomStep;
         }
     } else {
         field_5C = 1.0f;
@@ -511,12 +512,12 @@ void SystemCrackerGame::UpdateSharedCamera()
         const float back = distance * field_60;
         eye = {focus.x - zAxis.x * back, focus.y - zAxis.y * back, focus.z - zAxis.z * back, 0.0f};
         if (count != 1)
-            eye = {pos.x + (eye.x - pos.x) * kGroupFollow, pos.y + (eye.y - pos.y) * kGroupFollow,
-                   pos.z + (eye.z - pos.z) * kGroupFollow, 0.0f};
+            eye = {pos.x + (eye.x - pos.x) * groupFollow, pos.y + (eye.y - pos.y) * groupFollow,
+                   pos.z + (eye.z - pos.z) * groupFollow, 0.0f};
     } else {
         const ape::Vec3 target{centre.x, centre.y + distance, centre.z, 0.0f};
-        eye = {pos.x + (target.x - pos.x) * kTopFollow, pos.y + (target.y - pos.y) * kTopFollow,
-               pos.z + (target.z - pos.z) * kTopFollow, 0.0f};
+        eye = {pos.x + (target.x - pos.x) * topFollow, pos.y + (target.y - pos.y) * topFollow,
+               pos.z + (target.z - pos.z) * topFollow, 0.0f};
     }
     frame.xAxis = {xAxis.x, xAxis.y, xAxis.z, frame.xAxis.pad};
     frame.yAxis = {yAxis.x, yAxis.y, yAxis.z, frame.yAxis.pad};

@@ -10,6 +10,7 @@
 
 #include "ape/input/PadDevice.h"
 #include "platform/Platform.h"
+#include "platform/Window.h"
 #include "platform/sdl/SdlBackends.h"
 
 #include <algorithm>
@@ -303,9 +304,14 @@ private:
     static void ReadKeyboard(PadRawData& data)
     {
         const uint8_t* keys = SDL_GetKeyboardState(nullptr);
-        for (const KeyBinding& b : kKeys)
-            if (keys[b.key])
+        const bool typing = AcceptsTyping();
+        for (const KeyBinding& b : kKeys) {
+            // While a number is typed these keys are part of it.
+            const bool typed = b.key == SDL_SCANCODE_1 || b.key == SDL_SCANCODE_3 ||
+                               b.key == SDL_SCANCODE_RETURN || b.key == SDL_SCANCODE_BACKSPACE;
+            if (keys[b.key] && !(typing && typed))
                 Press(data, *b.button);
+        }
         // Keys move a stick all the way; both or neither leave the controller's value.
         const auto stick = [keys](uint16_t& value, SDL_Scancode low, SDL_Scancode high) {
             if (keys[low] != keys[high])

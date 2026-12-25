@@ -1,5 +1,6 @@
 // openTIT - Entity components built from component descriptions.
 #include "sly/components/Components.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/entity/EntityDef.h"
 #include "ape/world/ApeBase.h"
@@ -140,7 +141,7 @@ void ControlExtComponent::OnOwnerSpawned(entity::Entity* newOwner) { (void)newOw
 void ControlExtComponent::Update(float dt)
 {
     constexpr uint32_t kComp_ControlExt = 0x23;
-    constexpr float kPathBlend = 0.1f;          // share of the neighbours' mean path time per update
+    const float pathBlend = ape::EasePerFrame(0.1f);   // share of the neighbours' mean path time per update
     constexpr float kNeighbourMinOffset = 0.01f;
     // NOTE: the owner is taken to be a scripted entity (slot 80, IsDead).
     if (!owner || static_cast<entity::ScriptedEntity*>(owner)->IsDead())
@@ -170,7 +171,7 @@ void ControlExtComponent::Update(float dt)
     } else if (neighbourA && neighbourB) {
         auto* a = static_cast<ControlExtComponent*>(neighbourA->GetComponent(kComp_ControlExt));
         auto* b = static_cast<ControlExtComponent*>(neighbourB->GetComponent(kComp_ControlExt));
-        pathTime = pathTime * (1.0f - kPathBlend) + (a->pathTime + b->pathTime) * 0.5f * kPathBlend;
+        pathTime = pathTime * (1.0f - pathBlend) + (a->pathTime + b->pathTime) * 0.5f * pathBlend;
     }
 
     ape::Vec3 pathPull{};

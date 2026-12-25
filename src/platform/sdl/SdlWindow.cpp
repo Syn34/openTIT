@@ -8,11 +8,14 @@
 
 #include <chrono>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace plat {
 
@@ -85,12 +88,12 @@ void LookUpMonitorRate()
         Log(LogLevel::Info, "Monitor: %dx%d at %d Hz\n", mode.w, mode.h, mode.refresh_rate);
 }
 
-// The game runs at 60 frames a second at most. Only a monitor of the same rate can time them:
-// on a faster one waiting for it gives an uneven picture, and a wrong speed on top.
+// Only a monitor of the game's own frame rate can time the frames: on any other waiting for it
+// gives an uneven picture, and a wrong speed on top.
+int g_framesPerSecond = 60;      // what the game is timed to (render thread)
 bool MonitorTimesFrames()
 {
-    const int hz = g_monitorHz.load();
-    return g_followMonitor && hz >= 59 && hz <= 61;
+    return g_followMonitor && std::abs(g_monitorHz.load() - g_framesPerSecond) <= 1;
 }
 } // namespace
 
@@ -201,6 +204,51 @@ void SetWindowIcon(const uint8_t* rgba, int width, int height)
     SDL_FreeSurface(surface);
 }
 
+namespace {
+std::mutex g_typingLock;
+std::string g_typing;
+std::atomic<bool> g_acceptsTyping{false};
+
+// True for a key that belongs to the text being typed.
+bool KeepTyping(SDL_Scancode key)
+{
+    if (!g_acceptsTyping)
+        return false;
+    char typed = 0;
+    if (key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_9)
+        typed = char('1' + (key - SDL_SCANCODE_1));
+    else if (key >= SDL_SCANCODE_KP_1 && key <= SDL_SCANCODE_KP_9)
+        typed = char('1' + (key - SDL_SCANCODE_KP_1));
+    else if (key == SDL_SCANCODE_0 || key == SDL_SCANCODE_KP_0)
+        typed = '0';
+    else if (key == SDL_SCANCODE_BACKSPACE || key == SDL_SCANCODE_DELETE)
+        typed = '\b';
+    else if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER)
+        typed = '\n';
+    if (!typed)
+        return false;
+    std::lock_guard<std::mutex> lock(g_typingLock);
+    g_typing += typed;
+    return true;
+}
+} // namespace
+
+void AcceptTyping(bool accept)
+{
+    if (g_acceptsTyping.exchange(accept) == accept)
+        return;
+    std::lock_guard<std::mutex> lock(g_typingLock);
+    g_typing.clear();
+}
+
+bool AcceptsTyping() { return g_acceptsTyping; }
+
+std::string TakeTyping()
+{
+    std::lock_guard<std::mutex> lock(g_typingLock);
+    return std::exchange(g_typing, std::string());
+}
+
 void PumpWindowEvents()
 {
     if (!g_window.started || std::this_thread::get_id() != g_window.mainThread)
@@ -217,7 +265,7 @@ void PumpWindowEvents()
                 (event.key.keysym.sym == SDLK_F11 ||
                  (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))))
                 ToggleFullscreen();
-            else
+            else if (!KeepTyping(event.key.keysym.scancode))
                 sdl::HandlePadEvent(event);
             break;
         case SDL_WINDOWEVENT:
@@ -331,6 +379,7 @@ bool PaceGameWindow(double seconds)
         return false;
     using Clock = std::chrono::steady_clock;
     static Clock::time_point s_next{};
+    g_framesPerSecond = std::max(60, int(std::lround(1.0 / seconds)));   // half of 60 is still timed by a 60 Hz monitor
     const bool byMonitor = MonitorTimesFrames();
     // The monitor's rhythm is not exactly the clock's: a little less is asked for, so that this
     // wait never makes a frame miss the refresh it was meant for.

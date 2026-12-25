@@ -729,6 +729,10 @@ DefaultCameraMode::~DefaultCameraMode()
         DestroyHavokEntity(probeBodyA);
 }
 
+namespace {
+constexpr float kProbeAngularDamping = 7.0f;   // of probe body B, per second
+}
+
 // @func 0x000FF0D8 DefaultCameraMode::DefaultCameraMode
 // The probe is a pair of bodies in the physics world: a heavy sphere (A)
 // riding on the target and a light capsule (B) at the camera whose far end
@@ -789,7 +793,7 @@ DefaultCameraMode::DefaultCameraMode(GameCamera* owner, Entity* entity) : Camera
                                               current.colRadius);
     infoB.transform.translation = start;
     infoB.mass = kProbeMass;
-    infoB.angularDamping = 7.0f;
+    infoB.angularDamping = kProbeAngularDamping;
     infoB.friction = 0.0f;
     infoB.restitution = 0.0f;
     infoB.gravityFactor = 0.0f;
@@ -1403,7 +1407,11 @@ void DefaultCameraMode::UpdateStage3(float dt, CameraViewState& view)
     }
     ape::Vec3 spin;
     ape::Vec3Cross(spin, currentDir, wantedDir);
-    const float gain = g_cameraDefaultSecretCameraAntiDampingNumber * 0.01f / dt * timeScale;
+    // The tuned number makes up for what the body's damping takes in 1/60 s.
+    // PC: in a shorter frame it takes less.
+    const float damped = 1.0f - kProbeAngularDamping / 60.0f;
+    const float dampedHere = 1.0f - kProbeAngularDamping / 60.0f * ape::FrameShare();
+    const float gain = g_cameraDefaultSecretCameraAntiDampingNumber * 0.01f * (damped / dampedHere) / dt * timeScale;
     spin = {spin.x * gain, spin.y * gain, spin.z * gain, 0.0f};
     if (std::sqrt(lengthSq(spin)) < 0.01f)
         spin = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -2086,9 +2094,10 @@ void SplineCameraMode::Update(float dt, CameraViewState& view)
             SetXYZ(field_D0, tangent);
             splineFlags &= ~kFlag_Placed;
         }
-        field_D0.x += (tangent.x - field_D0.x) * 0.075f;
-        field_D0.y += (tangent.y - field_D0.y) * 0.075f;
-        field_D0.z += (tangent.z - field_D0.z) * 0.075f;
+        const float ease = ape::EasePerFrame(0.075f);
+        field_D0.x += (tangent.x - field_D0.x) * ease;
+        field_D0.y += (tangent.y - field_D0.y) * ease;
+        field_D0.z += (tangent.z - field_D0.z) * ease;
         // Frame of the smoothed tangent (x = up x z, y = z x x, unnormalised).
         // NOTE: the console transforms tagOffset with AltiVec code; taken as
         // tagOffset expressed in this frame.
@@ -2351,9 +2360,10 @@ void SplineCameraMode::UpdateTrackPoint(const ape::Vec3& point, const ape::Matri
     const float degrees = ape::AngleFromCosine(ape::Vec3Dot(toPoint, toMiddle)) * 57.29578f;
     if (degrees > 40.0f)
         wanted = point;
-    trackPoint.x += (wanted.x - trackPoint.x) * 0.1f;
-    trackPoint.y += (wanted.y - trackPoint.y) * 0.1f;
-    trackPoint.z += (wanted.z - trackPoint.z) * 0.1f;
+    const float ease = ape::EasePerFrame(0.1f);
+    trackPoint.x += (wanted.x - trackPoint.x) * ease;
+    trackPoint.y += (wanted.y - trackPoint.y) * ease;
+    trackPoint.z += (wanted.z - trackPoint.z) * ease;
 }
 
 // @func 0x0010B240 SplineCameraMode::Finish
