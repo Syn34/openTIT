@@ -46,50 +46,52 @@ struct Mp3Decoder::Bitstream {
     mp3dec_t decoder;
 };
 
-Mp3Decoder::Mp3Decoder(uint32_t channels) : m_channels(std::clamp(channels, 1u, kMaxMp3Channels)) {}
+Mp3Decoder::Mp3Decoder(uint32_t channels)
+    : m_stream(std::make_unique<Bitstream>()), m_channels(std::clamp(channels, 1u, kMaxMp3Channels)) {
+    mp3dec_init(&m_stream->decoder);
+}
 
 Mp3Decoder::~Mp3Decoder() = default;
 
 void Mp3Decoder::Reset() {
-    for (auto& stream : m_streams) mp3dec_init(&stream->decoder);
+    mp3dec_init(&m_stream->decoder);
     m_samples = 0;
 }
 
 size_t Mp3Decoder::Decode(const uint8_t* data, size_t bytes) {
     m_samples = 0;
-    size_t used = 0;
-    uint32_t channel = 0;
-    for (size_t s = 0; channel < m_channels; ++s) {
-        if (s == m_streams.size()) {
-            m_streams.push_back(std::make_unique<Bitstream>());
-            mp3dec_init(&m_streams.back()->decoder);
-        }
-        // The decoder gets each frame by itself: with more behind it, it would want to see the
-        // next header there and drop a last frame that has padding after it.
-        size_t frameBytes = 0;
-        const size_t skipped = FindFrame(data + used, bytes - used, &frameBytes);
-        if (frameBytes == 0) return 0;
-        used += skipped;
-        float pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
-        mp3dec_frame_info_t info{};
-        int samples = mp3dec_decode_frame(&m_streams[s]->decoder, data + used, int(frameBytes), pcm, &info);
-        used += frameBytes;
-        if (info.channels < 1 || info.channels > 2) info.channels = 1;
+    // The decoder gets each frame by itself: with more behind it, it would want to see the
+    // next header there and drop a last frame that has padding after it.
+    size_t frameBytes = 0;
+    const size_t skipped = FindFrame(data, bytes, &frameBytes);
+    if (frameBytes == 0) return 0;
+    float pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    mp3dec_frame_info_t info{};
+    int samples = mp3dec_decode_frame(&m_stream->decoder, data + skipped, int(frameBytes), pcm, &info);
+    const uint32_t held = info.channels == 2 ? 2 : 1;
+    const bool damaged = samples == 0;
+    if (damaged) samples = info.hz >= 32000 ? 1152 : 576;
+    m_samples = std::min(uint32_t(samples), kMaxFrameSamples);
 
-        const bool damaged = samples == 0;
-        if (damaged) samples = info.hz >= 32000 ? 1152 : 576;
-        const uint32_t count = std::min(uint32_t(samples), kMaxFrameSamples);
-        m_samples = std::max(m_samples, count);
-        const uint32_t held = uint32_t(info.channels);
-        // One channel asked for of a stereo frame: the left one, as for the other formats.
-        for (uint32_t c = 0; c < held && channel < m_channels; ++c, ++channel) {
-            for (uint32_t i = 0; i < count; ++i) m_pcm[channel][i] = damaged ? 0.0f : pcm[i * held + c];
-            std::fill(m_pcm[channel].begin() + count, m_pcm[channel].end(), 0.0f);
+    // Share of a side's sound that each of its two speakers gets in a surround sound: together
+    // they are as loud as the stereo sound once the surround pair is mixed into the front one.
+    constexpr float kSurroundShare = 0.586f;
+    enum { kFrontLeft, kFrontRight, kCentre, kLfe, kSurroundLeft, kSurroundRight };
+    const bool surround = m_channels > 2;
+    for (uint32_t c = 0; c < m_channels; ++c) {
+        float* out = m_pcm[c].data();
+        if (damaged || (surround && (c == kCentre || c == kLfe))) {
+            std::fill(out, out + m_samples, 0.0f);
+            continue;
         }
-        // A mono frame plays on both sides of a stereo voice.
-        if (m_channels == 2 && held == 1 && channel == 1) m_pcm[channel++] = m_pcm[0];
+        // One channel asked for of a stereo frame: the left one, as for the other formats.
+        // A mono frame plays on both sides.
+        const bool right = c == kFrontRight || (surround && c == kSurroundRight);
+        const uint32_t from = right && held == 2 ? 1 : 0;
+        const float gain = surround ? kSurroundShare : 1.0f;
+        for (uint32_t i = 0; i < m_samples; ++i) out[i] = pcm[i * held + from] * gain;
     }
-    return used;
+    return skipped + frameBytes;
 }
 
 }  // namespace snd::mix
