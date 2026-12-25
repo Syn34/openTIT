@@ -1017,7 +1017,10 @@ void SeqDialogStreamCommand::Execute()
         m_speaker = PlayerCharacter();
     if (m_speaker != nullptr) {
         Binocucom* gadget = CharacterBinocucom(m_speaker);
-        RegisterSequenceEntity(GetSequence(), m_speaker, SequenceEntityOptions{});
+        // A speaker the scene has already keeps the state it is given back in.
+        SequenceEntityOptions options;
+        options.transferIfRegistered = true;
+        RegisterSequenceEntity(GetSequence(), m_speaker, options);
         audio::SoundParams params;
         if (m_request == nullptr) {
             m_voice = PlaySound2D(m_sound, params);

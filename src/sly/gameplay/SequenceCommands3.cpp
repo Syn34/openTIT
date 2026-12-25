@@ -330,7 +330,9 @@ void SeqHudTypeCommand::Execute()
 
     Binocucom* gadget = m_entity != nullptr ? CharacterBinocucom(m_entity) : nullptr;
     if (gadget != nullptr) {
-        RegisterSequenceEntity(GetSequence(), BinocucomOwner(gadget), SequenceEntityOptions{});
+        SequenceEntityOptions owner;
+        owner.transferIfRegistered = true;
+        RegisterSequenceEntity(GetSequence(), BinocucomOwner(gadget), owner);
         if (m_visible) {
             const uint32_t portraits[2] = {m_leftPortrait, m_rightPortrait};
             for (int side = 0; side < 2; ++side)
