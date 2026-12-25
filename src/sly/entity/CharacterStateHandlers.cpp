@@ -3618,7 +3618,7 @@ struct AttachKindInfo {
     uint32_t clip10;
 };
 constexpr uint32_t kAttachKind_Binocucom = 0x40000000u;   // hands free enough for the binocucom
-constexpr uint32_t kAttachKind_BlendLand = 0x08000000u;   // the land clip blends in over Climb.LandBlendTime
+constexpr uint32_t kAttachKind_BlendLand = 0x10000000u;   // the land clip blends in over Climb.LandBlendTime
 const AttachKindInfo kAttachKinds[15] = {
     {"Rail", 0xF8000000u, ape::NameHash("Attach_Rail_Land"), ape::NameHash("Attach_Rail_Idle"), 0x73F15741u},
     {"Point", 0xD0000000u, ape::NameHash("Attach_Point_Land"), ape::NameHash("Attach_Point_Idle"), ape::NameHash("Attach_Point_Jump")},
@@ -4577,7 +4577,6 @@ constexpr int kAbility_PoleSuper = 0x1F;
 constexpr uint32_t kAction_PoleSuper = 13;          // the super button (same action as the super grind)
 constexpr uint64_t kClass_OnPole = 0x80;            // NOTE: set every update, same bit as kClass_StateBusy
 constexpr uint64_t kClass_PoleSuperSlide = 0x2000;
-constexpr uint32_t kAttachKind_BlendLandPole = 0x10000000u;   // NOTE: the pole tests this bit for the land blend
 constexpr uint32_t kType_PoleCarrier = 44;          // a RopeEntity: its world object orients the pole
 
 // Idle clips facing up / hanging reversed (0x00ACB0A8 on the stack).
@@ -4710,7 +4709,7 @@ bool Character::HandleState35(const StateMessage& msg)
     case kPole_Land: {
         if (FramesInState(2) == 0) {
             const AttachKindInfo& kind = kAttachKinds[GetState(1)];
-            const float blend = (kind.flags & kAttachKind_BlendLandPole) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
+            const float blend = (kind.flags & kAttachKind_BlendLand) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
             anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1, 0);
             PlayCharacterScript(0, true);
             StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name),
@@ -5475,7 +5474,7 @@ struct SpireArcData {
 constexpr uint8_t kJump_DropKick = 0x04;            // NOTE: copied to kAirJump_Kicked; name from use
 constexpr uint8_t kJump_Flag10 = 0x10;              // NOTE: sets move bit 0x00100000, meaning unknown
 // Attach kind flags read by the jump (same bits as the land flags).
-constexpr uint32_t kAttachKind_JumpDropVertical = 0x08000000u;    // NOTE: shares kAttachKind_BlendLand's bit
+constexpr uint32_t kAttachKind_JumpDropVertical = 0x08000000u;
 constexpr uint32_t kAttachKind_JumpDropHorizontal = 0x04000000u;
 constexpr uint8_t kAttachFrom_Spring = 9;
 constexpr uint8_t kAttachFrom_Sidle = 10;
@@ -6094,8 +6093,8 @@ constexpr int kKind_Edge = 11;
 constexpr int kKind_Vehicle = 12;
 
 // AttachKindInfo::flags read by the shared attach code.
-constexpr uint32_t kAttachKind_CombatInput = 0x40000000u;   // the attack and shoot buttons work
-constexpr uint32_t kAttachKind_EndRays = 0x10000000u;       // rays along the spline find where it is blocked
+constexpr uint32_t kAttachKind_CombatInput = 0x80000000u;   // the attack and shoot buttons work
+constexpr uint32_t kAttachKind_EndRays = 0x20000000u;       // rays along the spline find where it is blocked
 constexpr uint32_t kAttachKind_LetGo = 0x02000000u;         // action 2 lets go of the spline
 constexpr uint32_t kAttachKind_Ability37 = 0x01000000u;     // NOTE: sets ability 37's bits 3 while attached
 
